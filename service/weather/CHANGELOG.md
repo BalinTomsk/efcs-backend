@@ -4,6 +4,8 @@ All notable changes for this service must be recorded in this file.
 
 ## [Unreleased]
 
+## [11.1.0] - 2026-11-30 (LIVE on csnode 2026-11-30)
+
 FishFind rule: every station has a forecast for today and the 7 days after it, and a month of weather history.
 
 ### Changed
