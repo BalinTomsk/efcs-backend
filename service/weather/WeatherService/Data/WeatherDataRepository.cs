@@ -111,7 +111,8 @@ public class WeatherDataRepository
         }, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Weather retention: <c>sp_clean_old_weather_data(NULL)</c> deletes days older than 15 days back.</summary>
+    /// <summary>Weather retention: <c>sp_clean_old_weather_data(NULL)</c> deletes days older than 30 days back
+    /// (every station keeps a month of history).</summary>
     public virtual async Task CleanOldWeatherDataAsync(CancellationToken ct = default)
     {
         await _sql.ExecuteAsync(async token =>

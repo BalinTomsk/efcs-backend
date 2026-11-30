@@ -143,6 +143,18 @@ public class WeatherFetcherTransportTests
     }
 
     [Test]
+    public async Task Request_AsksForTodayAndSevenDaysAfter()
+    {
+        var handler = Ok("""{"ok":true}""");
+        OpenMeteoFetcher fetcher = NewFetcher(handler);
+
+        await fetcher.FetchAsync(47.5, -122.3);
+
+        // Open-Meteo's default is 7 days counting today, one short of a week after today
+        await Assert.That(handler.LastRequest!.RequestUri!.ToString()).Contains("forecast_days=8");
+    }
+
+    [Test]
     public async Task UserAgent_IsStablePerDayAndChangesBetweenDays()
     {
         var day = new DateOnly(2026, 7, 15);

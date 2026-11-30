@@ -66,7 +66,53 @@ public class PressureBackfillTests
 
         JsonNode day = JsonNode.Parse(repository.Saved[0].Json)!["days"]![0]!;
         await Assert.That(day["pressureHpa"]!.GetValue<int>()).IsEqualTo(1004);
-        await Assert.That(openMeteo.LastRequest!.RequestUri!.Query).Contains("hourly=pressure_msl");
+        await Assert.That(openMeteo.LastRequest!.RequestUri!.Query).Contains("pressure_msl");
+        await Assert.That(openMeteo.LastRequest!.RequestUri!.Query).Contains("forecast_days=8");
+    }
+
+    [Test]
+    public async Task WeatherGov_AppendsOpenMeteoDaysAfterItsLastDayUpToSevenDaysAfterToday()
+    {
+        var repository = new FakeWeatherDataRepository();
+        var openMeteo = new StubHandler(_ => Ok(WeekDocument(new DateOnly(2026, 8, 13), 8)));
+        var processor = WeatherGovProcessor(repository, Backfill(openMeteo));
+
+        await Assert.That(await processor.ProcessAsync(Subject)).IsEqualTo(ProcessingOutcome.Processed);
+
+        JsonArray days = JsonNode.Parse(repository.Saved[0].Json)!["days"]!.AsArray();
+        await Assert.That(days.Count).IsEqualTo(8);
+        // the day Weather.gov published stays its own; the seven after it come from Open-Meteo
+        await Assert.That(days[0]!["date"]!.GetValue<string>()).IsEqualTo("2026-08-13");
+        await Assert.That(days[0]!["conditionsShort"]!.GetValue<string>()).IsEqualTo("Mostly Sunny");
+        await Assert.That(days[7]!["date"]!.GetValue<string>()).IsEqualTo("2026-08-20");
+        await Assert.That(days[7]!["tempHighC"]!.GetValue<double>()).IsEqualTo(27.0);
+        await Assert.That(days[7]!["pressureHpa"]!.GetValue<int>()).IsEqualTo(1017);
+    }
+
+    [Test]
+    public async Task Backfill_ExtendsAShortForecastEvenWhenItHasPressure()
+    {
+        CanonicalForecast forecast = Forecast(Day(new DateOnly(2026, 8, 13), 1010));
+        var openMeteo = new StubHandler(_ => Ok(WeekDocument(new DateOnly(2026, 8, 13), 8)));
+
+        CanonicalForecast filled = await Backfill(openMeteo).FillAsync(forecast, Subject);
+
+        await Assert.That(openMeteo.RequestCount).IsEqualTo(1);
+        await Assert.That(filled.Days.Count).IsEqualTo(8);
+        await Assert.That(filled.Days[0].PressureHpa).IsEqualTo(1010);
+    }
+
+    [Test]
+    public async Task Backfill_MakesNoCallForAFullWeekWithPressure()
+    {
+        ForecastDay[] week = Enumerable.Range(0, 8)
+            .Select(i => Day(new DateOnly(2026, 8, 13).AddDays(i), 1010)).ToArray();
+        var openMeteo = new StubHandler(_ => Ok(WeekDocument(new DateOnly(2026, 8, 13), 8)));
+
+        CanonicalForecast filled = await Backfill(openMeteo).FillAsync(Forecast(week), Subject);
+
+        await Assert.That(openMeteo.RequestCount).IsEqualTo(0);
+        await Assert.That(filled.Days.Count).IsEqualTo(8);
     }
 
     [Test]
@@ -107,7 +153,8 @@ public class PressureBackfillTests
                 StateDir = Path.Combine(Path.GetTempPath(), "weather-tests", Guid.NewGuid().ToString("N"))
             }),
             NullLogger<WeatherApiUsageTracker>.Instance);
-        return new PressureBackfill(fetcher, tracker, WorkerConfig(customise), NullLogger<PressureBackfill>.Instance);
+        return new PressureBackfill(fetcher, new OpenMeteoConverter(), tracker, WorkerConfig(customise),
+            NullLogger<PressureBackfill>.Instance);
     }
 
     private static StationProcessorWeatherGov WeatherGovProcessor(FakeWeatherDataRepository repository, PressureBackfill backfill) =>
@@ -127,6 +174,25 @@ public class PressureBackfillTests
            "icon":"https://api.weather.gov/icons/land/day/sct?size=medium",
            "shortForecast":"Mostly Sunny","detailedForecast":"Mostly sunny."}]}}
         """;
+
+    /// <summary>
+    /// A full Open-Meteo document: one noon hour per day from <paramref name="first"/>, the daily high rising by
+    /// one degree a day from 20 °C and the pressure by one hPa a day from 1010, so each day is recognisable.
+    /// </summary>
+    private static string WeekDocument(DateOnly first, int dayCount)
+    {
+        IEnumerable<int> index = Enumerable.Range(0, dayCount);
+        string Dates(string suffix) => string.Join(",",
+            index.Select(i => "\"" + first.AddDays(i).ToString("yyyy-MM-dd") + suffix + "\""));
+        string Values(Func<int, string> value) => string.Join(",", index.Select(value));
+        return "{\"hourly\":{\"time\":[" + Dates("T12:00") + "],"
+            + "\"temperature_2m\":[" + Values(i => (15 + i).ToString()) + "],"
+            + "\"pressure_msl\":[" + Values(i => (1010 + i).ToString()) + "],"
+            + "\"weather_code\":[" + Values(_ => "2") + "]},"
+            + "\"daily\":{\"time\":[" + Dates("") + "],"
+            + "\"temperature_2m_max\":[" + Values(i => (20 + i).ToString()) + "],"
+            + "\"temperature_2m_min\":[" + Values(i => (5 + i).ToString()) + "]}}";
+    }
 
     private static CanonicalForecast Forecast(params ForecastDay[] days) => new()
     {

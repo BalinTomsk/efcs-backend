@@ -14,7 +14,8 @@ namespace WeatherService.Canonical;
 /// <c>unitGroup=metric</c> would double-convert anything still taking the legacy path.</para>
 ///
 /// <para>Two behaviours are carried over deliberately from that branch so the two paths agree during
-/// the rollout: the horizon is clipped to today..today+6 (the document runs 15 days and its first day
+/// the rollout: the horizon is clipped to today..today+<see cref="ForecastHorizon.DaysAfterToday"/> (the document
+/// runs 15 days and its first day
 /// is often <em>yesterday</em> in the station's time zone), and the day's rainfall is split evenly
 /// between day and night because a daily document has no hourly resolution — the sum is what consumers
 /// use.</para>
@@ -46,8 +47,8 @@ public class VisualCrossingConverter : IForecastConverter
         ["thunder-showers-night"] = 95
     };
 
-    /// <summary>Same horizon the Open-Meteo document produces.</summary>
-    internal const int HorizonDays = 7;
+    /// <summary>Same horizon the Open-Meteo document produces: today and a week after it.</summary>
+    internal const int HorizonDays = ForecastHorizon.TotalDays;
 
     private readonly TimeProvider _time;
 

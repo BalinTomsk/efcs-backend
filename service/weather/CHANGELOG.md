@@ -4,6 +4,24 @@ All notable changes for this service must be recorded in this file.
 
 ## [Unreleased]
 
+FishFind rule: every station has a forecast for today and the 7 days after it, and a month of weather history.
+
+### Changed
+- **Forecast horizon: today + 7 days** (`Canonical/ForecastHorizon`, one value for every provider). Before, every
+  path stopped at today + 6, so no station had a full week after today (measured on envdata 2026-11-30: furthest
+  day today + 6, about 5 future days on average).
+  - Open-Meteo asks for `forecast_days=8` (the API default is 7 counting today).
+  - Visual Crossing clips its 15-day document to today..today+7.
+  - Weather.gov (about 7 days counting today): `PressureBackfill` now fetches the full Open-Meteo forecast with
+    `OpenMeteoFetcher.FetchAsync` instead of the pressure-only document, fills pressure as before and appends the
+    Open-Meteo days after Weather.gov's last day. Still one Open-Meteo call per station, under the same ledger key
+    and `OPEN_METEO_PRESSURE_*` settings. It now also runs when the forecast has pressure but too few days.
+- **Weather history is kept 30 days, not 15.** No code change here: `sp_clean_old_weather_data(NULL)` now means 30
+  days (envfish-db `mysql/envdata`, apply that first). Doc comment updated.
+
+### Removed
+- `OpenMeteoFetcher.FetchPressureAsync` (no caller left).
+
 ## [11.0.0] — 2026-11-25 (LIVE on csnode 2026-11-24 18:27 UTC)
 
 The weather data leaves SQL Server: this service now writes the MySQL `envdata` database on debian-mysql (plan:
