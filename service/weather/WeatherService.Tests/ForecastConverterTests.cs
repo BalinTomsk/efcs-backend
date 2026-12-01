@@ -72,19 +72,20 @@ public class ForecastConverterTests
     }
 
     [Test]
-    public async Task VisualCrossing_ClipsToTodayThroughSixDaysAhead()
+    public async Task VisualCrossing_ClipsToTodayThroughSevenDaysAhead()
     {
         string raw = VisualCrossingPayload(
             Day("2026-08-12", "\"tempmax\":94.7,\"tempmin\":53.7,\"icon\":\"clear-day\""),   // yesterday
             Day("2026-08-13", "\"tempmax\":85.0,\"tempmin\":62.0,\"icon\":\"clear-day\""),
             Day("2026-08-19", "\"tempmax\":81.6,\"tempmin\":53.1,\"icon\":\"clear-day\""),   // today+6
-            Day("2026-08-20", "\"tempmax\":76.7,\"tempmin\":49.5,\"icon\":\"clear-day\""));  // beyond
+            Day("2026-08-20", "\"tempmax\":76.7,\"tempmin\":49.5,\"icon\":\"clear-day\""),   // today+7
+            Day("2026-08-21", "\"tempmax\":75.0,\"tempmin\":48.0,\"icon\":\"clear-day\""));  // beyond
 
         CanonicalForecast forecast = VisualCrossing().Convert(raw, "13068500");
 
-        await Assert.That(forecast.Days.Count).IsEqualTo(2);
+        await Assert.That(forecast.Days.Count).IsEqualTo(3);
         await Assert.That(forecast.Days[0].Date).IsEqualTo(new DateOnly(2026, 8, 13));
-        await Assert.That(forecast.Days[1].Date).IsEqualTo(new DateOnly(2026, 8, 19));
+        await Assert.That(forecast.Days[2].Date).IsEqualTo(new DateOnly(2026, 8, 20));
     }
 
     [Test]

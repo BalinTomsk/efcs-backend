@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Polly.Registry;
+using WeatherService.Canonical;
 using WeatherService.Configuration;
 
 namespace WeatherService.Sources;
@@ -32,31 +33,17 @@ public class OpenMeteoFetcher : WeatherFetcherBase
 
     protected override string ProviderName => "Open-Meteo";
 
-    /// <summary>Fetches the hourly + daily forecast for a coordinate.</summary>
+    /// <summary>
+    /// Fetches the hourly + daily forecast for a coordinate: today and the <see cref="ForecastHorizon.DaysAfterToday"/>
+    /// days after it. <c>timezone=auto</c> keeps the hour stamps local, so their dates line up with another
+    /// provider's forecast days when <c>PressureBackfill</c> completes a Weather.gov forecast with them.
+    /// </summary>
     public virtual Task<string> FetchAsync(double latitude, double longitude, CancellationToken ct = default)
     {
         string url = BuildUrl(latitude, longitude);
         var target = new FetchTarget(
             url,
             $"Open-Meteo feed not published for URL {url}",
-            $" for URL {url}");
-
-        return ExecuteFetchAsync(target, ct);
-    }
-
-    /// <summary>
-    /// Fetches hourly <c>pressure_msl</c> only, for <c>PressureBackfill</c>. <c>timezone=auto</c> keeps the
-    /// hour stamps local, so their dates line up with the other provider's forecast days.
-    /// </summary>
-    public virtual Task<string> FetchPressureAsync(double latitude, double longitude, CancellationToken ct = default)
-    {
-        string url = Options.OpenMeteoBaseUrl
-            + "?latitude=" + latitude.ToString(CultureInfo.InvariantCulture)
-            + "&longitude=" + longitude.ToString(CultureInfo.InvariantCulture)
-            + "&hourly=pressure_msl&forecast_days=8&timezone=auto";
-        var target = new FetchTarget(
-            url,
-            $"Open-Meteo pressure not published for URL {url}",
             $" for URL {url}");
 
         return ExecuteFetchAsync(target, ct);
@@ -88,5 +75,7 @@ public class OpenMeteoFetcher : WeatherFetcherBase
         + "&longitude=" + longitude.ToString(CultureInfo.InvariantCulture)
         + "&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,pressure_msl,"
         + "wind_speed_10m,wind_direction_10m,weather_code,rain"
-        + "&daily=temperature_2m_max,temperature_2m_min&timezone=auto";
+        + "&daily=temperature_2m_max,temperature_2m_min"
+        + "&forecast_days=" + ForecastHorizon.TotalDays.ToString(CultureInfo.InvariantCulture)
+        + "&timezone=auto";
 }
