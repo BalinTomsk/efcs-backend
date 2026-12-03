@@ -1,0 +1,43 @@
+# envmap
+
+The FishFind map service on csnode (C# / .NET 10). The only code with access to the MySQL `envmap` database. It serves
+the map layers of the river viewer (water-body contours, dams, waterfalls) and the read/write API of the lake "Maps"
+editor (attachments in `lake_map`). Internal: docapi calls it (frontend → cproxy → docapi → envmap); cproxy never
+routes `/api/v1/envmap/`.
+
+All JSON answers use the platform envelope `{ data, error, meta }`. Errors: 400 `invalid_request`, 404 `not_found`,
+409 `conflict`, 503 `unavailable` (with `Retry-After: 30`).
+
+| Method | Path (under `/api/v1/envmap`) | Database object | Notes |
+|--------|------|------|------|
+| GET | `/lake/{lakeId}/shapes[?detail=N]` | `fn_lake_shape_geojson` | GeoJSON FeatureCollection; `features: []` when none. `detail` ≈ vertices to keep |
+| GET | `/shapes?west&south&east&north&zoom[&limit]` | `fn_shapes_bbox_geojson` | box ≤ 5°, lat −85..85, zoom 0..22, limit 1..2000 |
+| GET | `/lake/{lakeId}/barriers` | `fn_lake_barriers_json` | `{lakeId, waterfalls:[…], dams:[…]}` |
+| GET | `/barriers?west&south&east&north[&limit]` | `fn_barriers_bbox_geojson` | dams + waterfalls as GeoJSON points |
+| GET | `/lake/{lakeId}/maps` | `fn_lake_map_list_json` | attachments, oldest first, no bytes; adds `typeName`, `kindName`, `hasFile` |
+| GET | `/lake/{lakeId}/maps/{mapId}` | `fn_lake_map_list_json` | one attachment |
+| GET | `/lake/{lakeId}/maps/{mapId}/file` | `fn_lake_map_pic` | bytes; images/PDF inline, other formats as a download |
+| POST | `/lake/{lakeId}/maps` | `sp_lake_map_insert` | 201 `created`, or 200 `existing` (same file/link already attached) |
+| PUT | `/lake/{lakeId}/maps/{mapId}` | `sp_lake_map_update` | no `data` keeps the stored file; 404, 409 duplicate |
+| DELETE | `/lake/{lakeId}/maps/{mapId}` | `sp_lake_map_delete` | 404 when not an attachment of this water body |
+| GET | `/ping` | `SELECT 1` | 503 when MySQL does not answer |
+| GET | `/health` (port 8080) | — | `{status, version, uptime}` |
+| GET | `/health/live`, `/health/ready`, `/metrics` | — | port 8081 only (never publish) |
+
+Write body (POST/PUT), the fields of the editor:
+
+```json
+{ "kind": 1, "label": "depth-chart.pdf", "data": "<base64>", "source": "MNR", "author": "",
+  "link": "", "location": "", "lat": 45.5, "lon": -79.1, "tag": null, "stamp": "2026-12-01T00:00:00Z" }
+```
+
+Rules from `Editor/LakeMap.aspx`: a file wins over a link; the `label` extension must be one of jpg, jpeg, png, gif, bmp,
+tif, tiff, webp, pdf, doc, docx, xls, xlsx, kml, kmz, geojson, json, gpx and sets the format; a file with kind 4 (Link)
+is stored as kind 8 (Image); without `data` the entry is a link (type 0, kind 4) and needs an http(s) `link`. `kind`:
+1 map, 2 document, 4 link, 8 image (default 8). Files at most 10 MB (`EnvMap__MaxFileBytes`).
+
+Configuration (env file, `enc:v1:` values allowed with `FF_MASTER_KEY_FILE`): `MYSQL_ENVMAP_URL` (JDBC URL or
+MySqlConnector string), `MYSQL_ENVMAP_USERNAME`, `MYSQL_ENVMAP_PASSWORD`; the `RABBITMQ_*` / `STATUS_*` keys for the
+admin status page. See `.env.example`.
+
+Build and test: see `CLAUDE.md`.
