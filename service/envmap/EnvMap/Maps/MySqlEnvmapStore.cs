@@ -51,9 +51,16 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
                 : [];
         }, ct);
 
-    public Task<byte[]?> MapFileAsync(string lakeId, int mapId, CancellationToken ct) =>
-        _guard.ReadAsync("map file", async t => await ScalarAsync(
-            "SELECT fn_lake_map_pic(@lake, @id)", t, ("@lake", lakeId), ("@id", mapId)) as byte[], ct);
+    public Task<long?> MapFileSizeAsync(string lakeId, int mapId, CancellationToken ct) =>
+        _guard.ReadAsync("map file size", async t => await ScalarAsync(
+            "SELECT fn_lake_map_pic_size(@lake, @id)", t, ("@lake", lakeId), ("@id", mapId)) is { } size
+            ? Convert.ToInt64(size, System.Globalization.CultureInfo.InvariantCulture)
+            : (long?)null, ct);
+
+    public Task<byte[]?> MapFilePartAsync(string lakeId, int mapId, long offset, int length, CancellationToken ct) =>
+        _guard.ReadAsync("map file part", async t => await ScalarAsync(
+            "SELECT fn_lake_map_pic_part(@lake, @id, @offset, @length)", t, ("@lake", lakeId), ("@id", mapId),
+            ("@offset", offset), ("@length", length)) as byte[], ct);
 
     public Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct) =>
         _guard.WriteAsync("map insert", async t =>

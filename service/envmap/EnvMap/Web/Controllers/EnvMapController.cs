@@ -25,6 +25,11 @@ public sealed class EnvMapController : ControllerBase
     internal const int MaxLimit = 2000;
     internal const int MaxTextLength = 255;
 
+    /// <summary>Bytes per database read of a file. MySqlConnector holds a whole row in memory, so a file read in one
+    /// piece needs its full size (plus copies) in the 160 MB container: a 27 MB map killed the service. 2 MiB parts
+    /// take about 5 ms each on mysql-local.</summary>
+    internal const int FilePartBytes = 2 * 1024 * 1024;
+
     private readonly IEnvmapStore _store;
     private readonly EnvMapOptions _options;
     private readonly ServiceActivity? _activity;
@@ -106,24 +111,52 @@ public sealed class EnvMapController : ControllerBase
     }
 
     /// <summary><c>GET /lake/{lakeId}/maps/{mapId}/file</c>: the stored bytes; images and PDF inline, other formats
-    /// as a download with the original file name. 404 for a link entry or an unknown id.</summary>
+    /// as a download with the original file name. 404 for a link entry or an unknown id. The bytes are read and sent in
+    /// <see cref="FilePartBytes"/> parts, so memory use does not grow with the file size.</summary>
     [HttpGet("lake/{lakeId}/maps/{mapId:int}/file")]
     [Produces("application/octet-stream", "application/json")]
-    public async Task<IActionResult> MapFile(string lakeId, int mapId, CancellationToken ct)
+    public async Task MapFile(string lakeId, int mapId, CancellationToken ct)
     {
         Record("map file");
         string lake = LakeId(lakeId);
         LakeMapRow row = await FindAsync(lake, mapId, ct);
-        byte[]? bytes = await _store.MapFileAsync(lake, mapId, ct);
-        if (bytes is not { Length: > 0 })
+        long? fileSize = await _store.MapFileSizeAsync(lake, mapId, ct);
+        if (fileSize is not > 0)
         {
             throw new EnvmapNotFoundException($"Attachment {mapId} has no file");
         }
         (string contentType, bool inline) = MapFileTypes.ContentTypeOf(row.Label);
-        string fileName = string.IsNullOrWhiteSpace(row.Label)
-            ? $"lakemap-{mapId}.{MapFileTypes.Extension(row.Label)}"
-            : row.Label;
-        return inline ? File(bytes, contentType) : File(bytes, contentType, fileName);
+        Response.ContentType = contentType;
+        Response.ContentLength = fileSize;
+        if (!inline)
+        {
+            string fileName = string.IsNullOrWhiteSpace(row.Label)
+                ? $"lakemap-{mapId}.{MapFileTypes.Extension(row.Label)}"
+                : row.Label;
+            var disposition = new Microsoft.Net.Http.Headers.ContentDispositionHeaderValue("attachment");
+            disposition.SetHttpFileName(fileName);
+            Response.Headers.ContentDisposition = disposition.ToString();
+        }
+        // Errors before the first write still become a JSON 404/503: the response has not started yet.
+        long offset = 0;
+        while (offset < fileSize)
+        {
+            int partLength = (int)Math.Min(FilePartBytes, fileSize.Value - offset);
+            byte[]? part = await _store.MapFilePartAsync(lake, mapId, offset, partLength, ct);
+            if (part is null || part.Length != partLength)
+            {
+                // The file was replaced or deleted while it was sent. Stop: a short body under the old
+                // Content-Length must not look complete to the client.
+                if (!Response.HasStarted)
+                {
+                    throw new EnvmapNotFoundException($"Attachment {mapId} changed while it was read");
+                }
+                HttpContext.Abort();
+                return;
+            }
+            await Response.Body.WriteAsync(part, ct);
+            offset += partLength;
+        }
     }
 
     /// <summary><c>POST /lake/{lakeId}/maps</c>: add a file or a link → 201 <c>created</c>, or 200 <c>existing</c>

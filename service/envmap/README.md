@@ -16,7 +16,7 @@ All JSON answers use the platform envelope `{ data, error, meta }`. Errors: 400 
 | GET | `/barriers?west&south&east&north[&limit]` | `fn_barriers_bbox_geojson` | dams + waterfalls as GeoJSON points |
 | GET | `/lake/{lakeId}/maps` | `fn_lake_map_list_json` | attachments, oldest first, no bytes; adds `typeName`, `kindName`, `hasFile` |
 | GET | `/lake/{lakeId}/maps/{mapId}` | `fn_lake_map_list_json` | one attachment |
-| GET | `/lake/{lakeId}/maps/{mapId}/file` | `fn_lake_map_pic` | bytes; images/PDF inline, other formats as a download |
+| GET | `/lake/{lakeId}/maps/{mapId}/file` | `fn_lake_map_pic_size`, `fn_lake_map_pic_part` | bytes in 2 MiB parts; images/PDF inline, other formats as a download |
 | POST | `/lake/{lakeId}/maps` | `sp_lake_map_insert` | 201 `created`, or 200 `existing` (same file/link already attached) |
 | PUT | `/lake/{lakeId}/maps/{mapId}` | `sp_lake_map_update` | no `data` keeps the stored file; 404, 409 duplicate |
 | DELETE | `/lake/{lakeId}/maps/{mapId}` | `sp_lake_map_delete` | 404 when not an attachment of this water body |
