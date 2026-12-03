@@ -62,16 +62,24 @@ public class MySqlEngineTests
         {
             LakeMapWriteResult again = await store.InsertMapAsync(TestLake, record, default);
             IReadOnlyList<LakeMapRow> rows = await store.ListMapsAsync(TestLake, default);
-            byte[]? bytes = await store.MapFileAsync(TestLake, created.Id, default);
+            long? size = await store.MapFileSizeAsync(TestLake, created.Id, default);
+            byte[]? bytes = await store.MapFilePartAsync(TestLake, created.Id, 0, 100, default);
+            byte[]? tail = await store.MapFilePartAsync(TestLake, created.Id, 5, 100, default);
+            byte[]? pastEnd = await store.MapFilePartAsync(TestLake, created.Id, 7, 100, default);
+            long? otherLake = await store.MapFileSizeAsync("fe000000-0000-4000-8000-00000000e2e3", created.Id, default);
             string updated = await store.UpdateMapAsync(TestLake, created.Id,
                 record with { File = null, Source = "changed" }, default);
             string source = (await store.ListMapsAsync(TestLake, default)).Single().Source!;
-            byte[]? kept = await store.MapFileAsync(TestLake, created.Id, default);
+            byte[]? kept = await store.MapFilePartAsync(TestLake, created.Id, 0, 100, default);
 
             await Assert.That(created.Status).IsEqualTo("created");
             await Assert.That(again).IsEqualTo(new LakeMapWriteResult(created.Id, "existing"));
             await Assert.That(rows.Single().Label).IsEqualTo("test.png");
+            await Assert.That(size).IsEqualTo(png.Length);
             await Assert.That(bytes).IsEquivalentTo(png);
+            await Assert.That(tail).IsEquivalentTo(new byte[] { 2, 3 });
+            await Assert.That(pastEnd!.Length).IsEqualTo(0);
+            await Assert.That(otherLake).IsNull();
             await Assert.That(updated).IsEqualTo("updated");
             await Assert.That(source).IsEqualTo("changed");
             await Assert.That(kept).IsEquivalentTo(png);

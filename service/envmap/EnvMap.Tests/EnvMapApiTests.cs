@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using EnvMap.Maps;
+using EnvMap.Web.Controllers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,6 +106,31 @@ public class EnvMapApiTests
         await Assert.That(kml.Content.Headers.ContentDisposition!.FileName!.Trim('"')).IsEqualTo("route.kml");
         await Assert.That(link.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
         await Assert.That(unknown.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+    }
+
+    [Test]
+    public async Task MapFile_LargeFile_IsReadAndSentInParts()
+    {
+        byte[] file = new byte[2 * EnvMapController.FilePartBytes + 3];
+        new Random(7).NextBytes(file);
+        var store = new FakeStore { File = file };
+        store.Rows.Add(new LakeMapRow(4, 2, 1, "", "", "", "big.jpg", null, null, null, null, null));
+        await using WebApplicationFactory<Program> factory = Factory(store);
+        HttpClient client = factory.CreateClient();
+
+        HttpResponseMessage response = await client.GetAsync($"/api/v1/envmap/lake/{Lake}/maps/4/file");
+        byte[] body = await response.Content.ReadAsByteArrayAsync();
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(response.Content.Headers.ContentType!.MediaType).IsEqualTo("image/jpeg");
+        await Assert.That(response.Content.Headers.ContentLength).IsEqualTo(file.Length);
+        await Assert.That(body.SequenceEqual(file)).IsTrue();
+        await Assert.That(store.PartReads).IsEquivalentTo(new List<(long, int)>
+        {
+            (0, EnvMapController.FilePartBytes),
+            (EnvMapController.FilePartBytes, EnvMapController.FilePartBytes),
+            (2L * EnvMapController.FilePartBytes, 3),
+        });
     }
 
     [Test]
@@ -307,10 +333,19 @@ public class EnvMapApiTests
             return Task.FromResult<IReadOnlyList<LakeMapRow>>(Rows);
         }
 
-        public Task<byte[]?> MapFileAsync(string lakeId, int mapId, CancellationToken ct)
+        public readonly List<(long Offset, int Length)> PartReads = [];
+
+        public Task<long?> MapFileSizeAsync(string lakeId, int mapId, CancellationToken ct)
         {
             Hit();
-            return Task.FromResult(File);
+            return Task.FromResult<long?>(File?.Length);
+        }
+
+        public Task<byte[]?> MapFilePartAsync(string lakeId, int mapId, long offset, int length, CancellationToken ct)
+        {
+            Hit();
+            PartReads.Add((offset, length));
+            return Task.FromResult(File?.Skip((int)offset).Take(length).ToArray());
         }
 
         public Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct)

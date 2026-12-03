@@ -23,8 +23,14 @@ public interface IEnvmapStore
     /// <summary><c>fn_lake_map_list_json</c>: the maps / documents / links of one water body, oldest first.</summary>
     Task<IReadOnlyList<LakeMapRow>> ListMapsAsync(string lakeId, CancellationToken ct);
 
-    /// <summary><c>fn_lake_map_pic</c>: the bytes of one attachment of the water body, or null.</summary>
-    Task<byte[]?> MapFileAsync(string lakeId, int mapId, CancellationToken ct);
+    /// <summary><c>fn_lake_map_pic_size</c>: the file size in bytes of one attachment of the water body, or null
+    /// (no such attachment, or no file).</summary>
+    Task<long?> MapFileSizeAsync(string lakeId, int mapId, CancellationToken ct);
+
+    /// <summary><c>fn_lake_map_pic_part</c>: at most <paramref name="length"/> bytes of the file from the 0-based
+    /// <paramref name="offset"/>; empty past the end, null when the attachment is gone. The controller streams a file in
+    /// parts because MySqlConnector holds a whole row in memory: one 27 MB file was over the 160 MB container cap.</summary>
+    Task<byte[]?> MapFilePartAsync(string lakeId, int mapId, long offset, int length, CancellationToken ct);
 
     /// <summary><c>sp_lake_map_insert</c>: status <c>created</c> or <c>existing</c> (same file/link already there).</summary>
     Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct);
@@ -122,7 +128,9 @@ public sealed class UnconfiguredEnvmapStore : IEnvmapStore
     public Task<JsonElement> LakeBarriersAsync(string lakeId, CancellationToken ct) => throw Off();
     public Task<JsonElement> BarriersInBoxAsync(MapBox box, int? limit, CancellationToken ct) => throw Off();
     public Task<IReadOnlyList<LakeMapRow>> ListMapsAsync(string lakeId, CancellationToken ct) => throw Off();
-    public Task<byte[]?> MapFileAsync(string lakeId, int mapId, CancellationToken ct) => throw Off();
+    public Task<long?> MapFileSizeAsync(string lakeId, int mapId, CancellationToken ct) => throw Off();
+    public Task<byte[]?> MapFilePartAsync(string lakeId, int mapId, long offset, int length, CancellationToken ct) =>
+        throw Off();
     public Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct) => throw Off();
     public Task<string> UpdateMapAsync(string lakeId, int mapId, LakeMapRecord record, CancellationToken ct) => throw Off();
     public Task<bool> DeleteMapAsync(string lakeId, int mapId, CancellationToken ct) => throw Off();
