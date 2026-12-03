@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="EnvMap.Tests/EnvMap.Tests.csproj" />
+  <Project Path="EnvMap/EnvMap.csproj" />
+</Solution>

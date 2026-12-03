@@ -1,0 +1,130 @@
+using System.Text.Json;
+
+namespace EnvMap.Maps;
+
+/// <summary>
+/// Every read and write of the MySQL <c>envmap</c> database. Reads go only through the <c>fn_*</c> functions and writes
+/// only through the <c>sp_lake_map_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no statement names a table.
+/// </summary>
+public interface IEnvmapStore
+{
+    /// <summary><c>fn_lake_shape_geojson</c>: the shapes of one water body, or null when it has none.</summary>
+    Task<JsonElement?> LakeShapesAsync(string lakeId, int? detail, CancellationToken ct);
+
+    /// <summary><c>fn_shapes_bbox_geojson</c>: the shapes that cross a box, simplified for a zoom level.</summary>
+    Task<JsonElement> ShapesInBoxAsync(MapBox box, int zoom, int? limit, CancellationToken ct);
+
+    /// <summary><c>fn_lake_barriers_json</c>: the dams and waterfalls linked to one water body.</summary>
+    Task<JsonElement> LakeBarriersAsync(string lakeId, CancellationToken ct);
+
+    /// <summary><c>fn_barriers_bbox_geojson</c>: the dams and waterfalls inside a box.</summary>
+    Task<JsonElement> BarriersInBoxAsync(MapBox box, int? limit, CancellationToken ct);
+
+    /// <summary><c>fn_lake_map_list_json</c>: the maps / documents / links of one water body, oldest first.</summary>
+    Task<IReadOnlyList<LakeMapRow>> ListMapsAsync(string lakeId, CancellationToken ct);
+
+    /// <summary><c>fn_lake_map_pic</c>: the bytes of one attachment of the water body, or null.</summary>
+    Task<byte[]?> MapFileAsync(string lakeId, int mapId, CancellationToken ct);
+
+    /// <summary><c>sp_lake_map_insert</c>: status <c>created</c> or <c>existing</c> (same file/link already there).</summary>
+    Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_lake_map_update</c>: status <c>updated</c>, <c>not_found</c> or <c>duplicate</c>.</summary>
+    Task<string> UpdateMapAsync(string lakeId, int mapId, LakeMapRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_lake_map_delete</c>: false when the id is not an attachment of this water body.</summary>
+    Task<bool> DeleteMapAsync(string lakeId, int mapId, CancellationToken ct);
+
+    /// <summary>A <c>SELECT 1</c> round trip; throws when the database is unreachable.</summary>
+    Task PingAsync(CancellationToken ct);
+}
+
+/// <summary>A lon/lat box in degrees (WGS 84), already checked by <see cref="MapBox.Parse"/>.</summary>
+public sealed record MapBox(double West, double South, double East, double North)
+{
+    /// <summary>The envmap functions refuse a box wider or taller than this (they return NULL).</summary>
+    public const double MaxSpanDegrees = 5;
+
+    /// <summary>Same rules as the envmap box functions, so a bad box is a 400 here and never a database call.</summary>
+    public static MapBox Parse(double? west, double? south, double? east, double? north)
+    {
+        if (west is null || south is null || east is null || north is null)
+        {
+            throw new EnvmapRequestException("west, south, east and north are required");
+        }
+        if (west >= east || south >= north)
+        {
+            throw new EnvmapRequestException("west must be less than east and south less than north");
+        }
+        if (west < -180 || east > 180 || south < -85 || north > 85)
+        {
+            throw new EnvmapRequestException("longitude must be -180..180 and latitude -85..85");
+        }
+        if (east - west > MaxSpanDegrees || north - south > MaxSpanDegrees)
+        {
+            throw new EnvmapRequestException($"the box must be at most {MaxSpanDegrees} degrees wide and tall");
+        }
+        return new MapBox(west.Value, south.Value, east.Value, north.Value);
+    }
+}
+
+/// <summary>One row of <c>fn_lake_map_list_json</c> (no bytes).</summary>
+public sealed record LakeMapRow(int Id, int? Type, int? Kind, string? Source, string? Author, string? Link,
+    string? Label, string? Location, double? Lat, double? Lon, string? Tag, string? Stamp);
+
+/// <summary>The values one <c>sp_lake_map_insert</c> / <c>sp_lake_map_update</c> call writes.</summary>
+/// <param name="File">The bytes; null on insert = a link entry, on update = keep the stored bytes.</param>
+public sealed record LakeMapRecord(byte[]? File, int Type, int Kind, string Source, string Author, string Link,
+    string? Label, string? Location, double? Lat, double? Lon, string? Tag, DateTime? StampUtc);
+
+/// <summary>Result of <c>sp_lake_map_insert</c>.</summary>
+public sealed record LakeMapWriteResult(int Id, string Status);
+
+/// <summary>The envmap database is down, slow, behind an open breaker, or not configured → 503.</summary>
+public sealed class EnvmapStoreUnavailableException : Exception
+{
+    public EnvmapStoreUnavailableException(string message, Exception? inner = null) : base(message, inner)
+    {
+    }
+}
+
+/// <summary>Bad input → 400.</summary>
+public sealed class EnvmapRequestException : Exception
+{
+    public EnvmapRequestException(string message) : base(message)
+    {
+    }
+}
+
+/// <summary>An unknown id → 404.</summary>
+public sealed class EnvmapNotFoundException : Exception
+{
+    public EnvmapNotFoundException(string message) : base(message)
+    {
+    }
+}
+
+/// <summary>A write that would duplicate another attachment of the same water body → 409.</summary>
+public sealed class EnvmapConflictException : Exception
+{
+    public EnvmapConflictException(string message) : base(message)
+    {
+    }
+}
+
+/// <summary>Stands in when <c>MYSQL_ENVMAP_URL</c> is not set: every call is a 503.</summary>
+public sealed class UnconfiguredEnvmapStore : IEnvmapStore
+{
+    private static EnvmapStoreUnavailableException Off() => new("The envmap database is not configured (MYSQL_ENVMAP_URL)");
+
+    public Task<JsonElement?> LakeShapesAsync(string lakeId, int? detail, CancellationToken ct) => throw Off();
+    public Task<JsonElement> ShapesInBoxAsync(MapBox box, int zoom, int? limit, CancellationToken ct) => throw Off();
+    public Task<JsonElement> LakeBarriersAsync(string lakeId, CancellationToken ct) => throw Off();
+    public Task<JsonElement> BarriersInBoxAsync(MapBox box, int? limit, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<LakeMapRow>> ListMapsAsync(string lakeId, CancellationToken ct) => throw Off();
+    public Task<byte[]?> MapFileAsync(string lakeId, int mapId, CancellationToken ct) => throw Off();
+    public Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct) => throw Off();
+    public Task<string> UpdateMapAsync(string lakeId, int mapId, LakeMapRecord record, CancellationToken ct) => throw Off();
+    public Task<bool> DeleteMapAsync(string lakeId, int mapId, CancellationToken ct) => throw Off();
+    public Task PingAsync(CancellationToken ct) => throw Off();
+}
