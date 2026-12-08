@@ -4,7 +4,8 @@ namespace EnvMap.Maps;
 
 /// <summary>
 /// Every read and write of the MySQL <c>envmap</c> database. Reads go only through the <c>fn_*</c> functions and writes
-/// only through the <c>sp_lake_map_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no statement names a table.
+/// only through the <c>sp_lake_map_*</c> / <c>sp_lake_doc_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no
+/// statement names a table.
 /// </summary>
 public interface IEnvmapStore
 {
@@ -40,6 +41,19 @@ public interface IEnvmapStore
 
     /// <summary><c>sp_lake_map_delete</c>: false when the id is not an attachment of this water body.</summary>
     Task<bool> DeleteMapAsync(string lakeId, int mapId, CancellationToken ct);
+
+    /// <summary><c>fn_lake_doc_list_json</c>: the documents of one water body, oldest first, without bytes.</summary>
+    Task<IReadOnlyList<LakeDocumentRow>> ListDocumentsAsync(string lakeId, CancellationToken ct);
+
+    /// <summary><c>fn_lake_doc_file_part</c>: at most <paramref name="length"/> bytes of the document from the 0-based
+    /// <paramref name="offset"/>; empty past the end, null when the document is gone.</summary>
+    Task<byte[]?> DocumentFilePartAsync(string lakeId, int documentId, long offset, int length, CancellationToken ct);
+
+    /// <summary><c>sp_lake_doc_insert</c>: status <c>created</c> or <c>existing</c> (same bytes already there).</summary>
+    Task<LakeDocumentWriteResult> InsertDocumentAsync(string lakeId, LakeDocumentRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_lake_doc_delete</c>: false when the id is not a document of this water body.</summary>
+    Task<bool> DeleteDocumentAsync(string lakeId, int documentId, CancellationToken ct);
 
     /// <summary>A <c>SELECT 1</c> round trip; throws when the database is unreachable.</summary>
     Task PingAsync(CancellationToken ct);
@@ -85,6 +99,17 @@ public sealed record LakeMapRecord(byte[]? File, int Type, int Kind, string Sour
 
 /// <summary>Result of <c>sp_lake_map_insert</c>.</summary>
 public sealed record LakeMapWriteResult(int Id, string Status);
+
+/// <summary>One row of <c>fn_lake_doc_list_json</c> (no bytes). <c>Size</c> is the file length in bytes.</summary>
+public sealed record LakeDocumentRow(int Id, string Name, string? Title, string? Source, string? Author, long Size,
+    string? Stamp);
+
+/// <summary>The values one <c>sp_lake_doc_insert</c> call writes.</summary>
+public sealed record LakeDocumentRecord(byte[] File, string Name, string? Title, string? Source, string? Author,
+    DateTime? StampUtc);
+
+/// <summary>Result of <c>sp_lake_doc_insert</c>.</summary>
+public sealed record LakeDocumentWriteResult(int Id, string Status);
 
 /// <summary>The envmap database is down, slow, behind an open breaker, or not configured → 503.</summary>
 public sealed class EnvmapStoreUnavailableException : Exception
@@ -134,5 +159,11 @@ public sealed class UnconfiguredEnvmapStore : IEnvmapStore
     public Task<LakeMapWriteResult> InsertMapAsync(string lakeId, LakeMapRecord record, CancellationToken ct) => throw Off();
     public Task<string> UpdateMapAsync(string lakeId, int mapId, LakeMapRecord record, CancellationToken ct) => throw Off();
     public Task<bool> DeleteMapAsync(string lakeId, int mapId, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<LakeDocumentRow>> ListDocumentsAsync(string lakeId, CancellationToken ct) => throw Off();
+    public Task<byte[]?> DocumentFilePartAsync(string lakeId, int documentId, long offset, int length,
+        CancellationToken ct) => throw Off();
+    public Task<LakeDocumentWriteResult> InsertDocumentAsync(string lakeId, LakeDocumentRecord record,
+        CancellationToken ct) => throw Off();
+    public Task<bool> DeleteDocumentAsync(string lakeId, int documentId, CancellationToken ct) => throw Off();
     public Task PingAsync(CancellationToken ct) => throw Off();
 }

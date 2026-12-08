@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **New: documents of a water body.** `LakeDocumentController` under `/api/v1/envmap/lake/{lakeId}/documents`: list,
+  one item, file bytes (2 MiB parts), add (base64 JSON body), delete. Formats: PDF, Word (doc, docx), OpenDocument
+  text, RTF and UTF-8 text formats (txt, log, md, csv, tsv, xml, json, yaml); the content must match the extension;
+  HTML/SVG refused. Storage: new envmap-only table `lake_doc` with `fn_lake_doc_list_json`, `fn_lake_doc_file_part`,
+  `sp_lake_doc_insert`, `sp_lake_doc_delete` (envfish-db; they must exist on the database before this version runs).
+  `sp_merge_lakes` also moves documents (`docsMoved`, `docsDropped`). The part streaming of map files moved to
+  `FilePartStreamer`, which also sends `X-Content-Type-Options: nosniff`. docapi has no route to it yet.
+
 ## [0.1.1] - 2026-12-03
 
 - **Fix: large map files killed the service.** `GET /lake/{lakeId}/maps/{mapId}/file` read the whole file with one
