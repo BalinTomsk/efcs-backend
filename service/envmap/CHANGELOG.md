@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 - **New: documents of a water body.** `LakeDocumentController` under `/api/v1/envmap/lake/{lakeId}/documents`: list,
   one item, file bytes (2 MiB parts), add (base64 JSON body), delete. Formats: PDF, Word (doc, docx), OpenDocument
   text, RTF and UTF-8 text formats (txt, log, md, csv, tsv, xml, json, yaml); the content must match the extension;
