@@ -266,7 +266,7 @@ public class EnvMapApiTests
         await Assert.That(metrics.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }
 
-    private static WebApplicationFactory<Program> Factory(FakeStore store,
+    internal static WebApplicationFactory<Program> Factory(FakeStore store,
         Action<Microsoft.AspNetCore.Hosting.IWebHostBuilder>? configure = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -288,6 +288,12 @@ public class EnvMapApiTests
         public LakeMapRecord? LastInsert;
         public LakeMapRecord? LastUpdate;
         public (string, int)? LastDelete;
+        public readonly List<LakeDocumentRow> Documents = [];
+        public byte[]? DocumentFile;
+        public string DocumentInsertStatus = "created";
+        public LakeDocumentRecord? LastDocumentInsert;
+        public (string, int)? LastDocumentDelete;
+        public bool DocumentDeleteFound = true;
 
         private static readonly JsonElement Collection =
             JsonDocument.Parse("""{"type":"FeatureCollection","features":[]}""").RootElement;
@@ -367,6 +373,35 @@ public class EnvMapApiTests
             Hit();
             LastDelete = (lakeId, mapId);
             return Task.FromResult(DeleteFound);
+        }
+
+        public Task<IReadOnlyList<LakeDocumentRow>> ListDocumentsAsync(string lakeId, CancellationToken ct)
+        {
+            Hit();
+            return Task.FromResult<IReadOnlyList<LakeDocumentRow>>(Documents);
+        }
+
+        public Task<byte[]?> DocumentFilePartAsync(string lakeId, int documentId, long offset, int length,
+            CancellationToken ct)
+        {
+            Hit();
+            PartReads.Add((offset, length));
+            return Task.FromResult(DocumentFile?.Skip((int)offset).Take(length).ToArray());
+        }
+
+        public Task<LakeDocumentWriteResult> InsertDocumentAsync(string lakeId, LakeDocumentRecord record,
+            CancellationToken ct)
+        {
+            Hit();
+            LastDocumentInsert = record;
+            return Task.FromResult(new LakeDocumentWriteResult(21, DocumentInsertStatus));
+        }
+
+        public Task<bool> DeleteDocumentAsync(string lakeId, int documentId, CancellationToken ct)
+        {
+            Hit();
+            LastDocumentDelete = (lakeId, documentId);
+            return Task.FromResult(DocumentDeleteFound);
         }
 
         public Task PingAsync(CancellationToken ct)

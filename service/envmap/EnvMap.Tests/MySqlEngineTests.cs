@@ -92,4 +92,44 @@ public class MySqlEngineTests
             await Assert.That(twice).IsFalse();
         }
     }
+
+    [Test]
+    public async Task Documents_RoundTripThroughTheProcedures()
+    {
+        MySqlEnvmapStore? store = Store();
+        if (store is null)
+        {
+            return;
+        }
+        byte[] pdf = "%PDF-1.7 envmap test"u8.ToArray();
+        var record = new LakeDocumentRecord(pdf, "test.pdf", "Test", "envmap", null, null);
+
+        LakeDocumentWriteResult created = await store.InsertDocumentAsync(TestLake, record, default);
+        try
+        {
+            LakeDocumentWriteResult again = await store.InsertDocumentAsync(TestLake, record with { Name = "x.pdf" }, default);
+            LakeDocumentRow row = (await store.ListDocumentsAsync(TestLake, default)).Single();
+            byte[]? bytes = await store.DocumentFilePartAsync(TestLake, created.Id, 0, 100, default);
+            byte[]? tail = await store.DocumentFilePartAsync(TestLake, created.Id, 16, 100, default);
+            byte[]? otherLake = await store.DocumentFilePartAsync("fe000000-0000-4000-8000-00000000e2e3", created.Id, 0,
+                100, default);
+
+            await Assert.That(created.Status).IsEqualTo("created");
+            await Assert.That(again).IsEqualTo(new LakeDocumentWriteResult(created.Id, "existing"));
+            await Assert.That(row.Name).IsEqualTo("test.pdf");
+            await Assert.That(row.Title).IsEqualTo("Test");
+            await Assert.That(row.Author).IsNull();
+            await Assert.That(row.Size).IsEqualTo(pdf.Length);
+            await Assert.That(bytes).IsEquivalentTo(pdf);
+            await Assert.That(tail).IsEquivalentTo("test"u8.ToArray());
+            await Assert.That(otherLake).IsNull();
+        }
+        finally
+        {
+            bool deleted = await store.DeleteDocumentAsync(TestLake, created.Id, default);
+            bool twice = await store.DeleteDocumentAsync(TestLake, created.Id, default);
+            await Assert.That(deleted).IsTrue();
+            await Assert.That(twice).IsFalse();
+        }
+    }
 }

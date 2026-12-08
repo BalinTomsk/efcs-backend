@@ -20,6 +20,11 @@ All JSON answers use the platform envelope `{ data, error, meta }`. Errors: 400 
 | POST | `/lake/{lakeId}/maps` | `sp_lake_map_insert` | 201 `created`, or 200 `existing` (same file/link already attached) |
 | PUT | `/lake/{lakeId}/maps/{mapId}` | `sp_lake_map_update` | no `data` keeps the stored file; 404, 409 duplicate |
 | DELETE | `/lake/{lakeId}/maps/{mapId}` | `sp_lake_map_delete` | 404 when not an attachment of this water body |
+| GET | `/lake/{lakeId}/documents` | `fn_lake_doc_list_json` | documents, oldest first, no bytes; adds `typeName`, `contentType` |
+| GET | `/lake/{lakeId}/documents/{documentId}` | `fn_lake_doc_list_json` | one document |
+| GET | `/lake/{lakeId}/documents/{documentId}/file` | `fn_lake_doc_file_part` | bytes in 2 MiB parts; PDF and plain text inline, other formats as a download |
+| POST | `/lake/{lakeId}/documents` | `sp_lake_doc_insert` | 201 `created`, or 200 `existing` (same file already attached) |
+| DELETE | `/lake/{lakeId}/documents/{documentId}` | `sp_lake_doc_delete` | 404 when not a document of this water body |
 | GET | `/ping` | `SELECT 1` | 503 when MySQL does not answer |
 | GET | `/health` (port 8080) | — | `{status, version, uptime}` |
 | GET | `/health/live`, `/health/ready`, `/metrics` | — | port 8081 only (never publish) |
@@ -35,6 +40,19 @@ Rules from `Editor/LakeMap.aspx`: a file wins over a link; the `label` extension
 tif, tiff, webp, pdf, doc, docx, xls, xlsx, kml, kmz, geojson, json, gpx and sets the format; a file with kind 4 (Link)
 is stored as kind 8 (Image); without `data` the entry is a link (type 0, kind 4) and needs an http(s) `link`. `kind`:
 1 map, 2 document, 4 link, 8 image (default 8). Files at most 10 MB (`EnvMap__MaxFileBytes`).
+
+Document body (POST `/lake/{lakeId}/documents`):
+
+```json
+{ "name": "survey-2024.pdf", "data": "<base64>", "title": "Depth survey", "source": "MNR", "author": "",
+  "stamp": "2026-12-01T00:00:00Z" }
+```
+
+Document rules (`Maps/DocumentFileTypes.cs`): the `name` extension must be one of pdf, doc, docx, odt, rtf, txt, text,
+log, md, markdown, csv, tsv, xml, json, yaml, yml, and the bytes must match it (PDF, OLE, ZIP and RTF signatures; text
+formats valid UTF-8 without NUL bytes). HTML and SVG are refused. A path in `name` is cut to its last part. The same
+bytes twice on one water body are one document. Files at most 10 MB (`EnvMap__MaxFileBytes`). Documents are in the
+envmap-only table `lake_doc`; `sp_merge_lakes` moves them with the other water-body rows.
 
 Configuration (env file, `enc:v1:` values allowed with `FF_MASTER_KEY_FILE`): `MYSQL_ENVMAP_URL` (JDBC URL or
 MySqlConnector string), `MYSQL_ENVMAP_USERNAME`, `MYSQL_ENVMAP_PASSWORD`; the `RABBITMQ_*` / `STATUS_*` keys for the

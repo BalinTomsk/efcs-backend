@@ -106,6 +106,56 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
             return Convert.ToString(await command.ExecuteScalarAsync(t)) == "deleted";
         }, ct);
 
+    public Task<IReadOnlyList<LakeDocumentRow>> ListDocumentsAsync(string lakeId, CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<LakeDocumentRow>>("document list", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_lake_doc_list_json(@lake)", t, ("@lake", lakeId));
+            return json is string text
+                ? JsonSerializer.Deserialize<List<LakeDocumentRow>>(text, ListJson) ?? []
+                : [];
+        }, ct);
+
+    public Task<byte[]?> DocumentFilePartAsync(string lakeId, int documentId, long offset, int length,
+        CancellationToken ct) =>
+        _guard.ReadAsync("document file part", async t => await ScalarAsync(
+            "SELECT fn_lake_doc_file_part(@lake, @id, @offset, @length)", t, ("@lake", lakeId), ("@id", documentId),
+            ("@offset", offset), ("@length", length)) as byte[], ct);
+
+    public Task<LakeDocumentWriteResult> InsertDocumentAsync(string lakeId, LakeDocumentRecord record,
+        CancellationToken ct) =>
+        _guard.WriteAsync("document insert", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText =
+                "CALL sp_lake_doc_insert(@lake, @file, @name, @title, @source, @author, @stamp, @out_id, @out_status); " +
+                "SELECT @out_id, @out_status;";
+            command.Parameters.AddWithValue("@lake", lakeId);
+            command.Parameters.Add("@file", MySqlDbType.LongBlob).Value = record.File;
+            command.Parameters.AddWithValue("@name", record.Name);
+            command.Parameters.AddWithValue("@title", (object?)record.Title ?? DBNull.Value);
+            command.Parameters.AddWithValue("@source", (object?)record.Source ?? DBNull.Value);
+            command.Parameters.AddWithValue("@author", (object?)record.Author ?? DBNull.Value);
+            command.Parameters.Add("@stamp", MySqlDbType.DateTime).Value = (object?)record.StampUtc ?? DBNull.Value;
+            await using MySqlDataReader reader = await command.ExecuteReaderAsync(t);
+            if (!await reader.ReadAsync(t) || reader.IsDBNull(0))
+            {
+                throw new InvalidOperationException("sp_lake_doc_insert returned no id");
+            }
+            return new LakeDocumentWriteResult(Convert.ToInt32(reader.GetValue(0)), reader.GetString(1));
+        }, ct);
+
+    public Task<bool> DeleteDocumentAsync(string lakeId, int documentId, CancellationToken ct) =>
+        _guard.WriteAsync("document delete", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText = "CALL sp_lake_doc_delete(@lake, @id, @out_status); SELECT @out_status;";
+            command.Parameters.AddWithValue("@lake", lakeId);
+            command.Parameters.AddWithValue("@id", documentId);
+            return Convert.ToString(await command.ExecuteScalarAsync(t)) == "deleted";
+        }, ct);
+
     public Task PingAsync(CancellationToken ct) =>
         _guard.ReadAsync("ping", async t => await ScalarAsync("SELECT 1", t), ct);
 

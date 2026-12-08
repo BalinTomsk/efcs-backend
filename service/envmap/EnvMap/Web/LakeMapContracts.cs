@@ -32,3 +32,27 @@ public sealed record LakeMapItem(int Id, int? Type, string TypeName, int? Kind, 
 
 /// <summary>Result of a write: the attachment id and <c>created</c> / <c>existing</c> / <c>updated</c> / <c>deleted</c>.</summary>
 public sealed record LakeMapWriteResponse(string LakeId, int Id, string Status);
+
+/// <summary>
+/// Body of <c>POST /api/v1/envmap/lake/{lakeId}/documents</c>: <see cref="Name"/> is the original file name (its
+/// extension sets the format, <see cref="DocumentFileTypes"/>), <see cref="Data"/> the file as base64.
+/// </summary>
+public sealed record LakeDocumentWriteRequest(
+    string? Name,
+    string? Data,
+    string? Title,
+    string? Source,
+    string? Author,
+    DateTime? Stamp);
+
+/// <summary>One document as the API returns it (no bytes; <c>/file</c> serves them).</summary>
+public sealed record LakeDocumentItem(int Id, string Name, string TypeName, string ContentType, long Size,
+    string? Title, string? Source, string? Author, string? Stamp)
+{
+    public static LakeDocumentItem From(LakeDocumentRow row) => new(row.Id, row.Name,
+        DocumentFileTypes.TypeName(row.Name), DocumentFileTypes.ContentTypeOf(row.Name).ContentType, row.Size,
+        row.Title, row.Source, row.Author, row.Stamp);
+}
+
+/// <summary>Result of a document write: the document id and <c>created</c> / <c>existing</c> / <c>deleted</c>.</summary>
+public sealed record LakeDocumentWriteResponse(string LakeId, int Id, string Status);

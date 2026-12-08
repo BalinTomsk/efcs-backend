@@ -1,12 +1,14 @@
 # envmap (C# / .NET 10) — Agent Context
 
 The map service on **csnode**. It is the only code that talks to the MySQL `envmap` database (debian-mysql droplet,
-`envfish-db/mysql/envmap`). Two surfaces, both under `/api/v1/envmap/`:
+`envfish-db/mysql/envmap`). Three surfaces, all under `/api/v1/envmap/`:
 
 1. **Map layers of `Resources/wfRiverViewer.aspx`** (read): water-body contours (`Lake_Shape`: river centre lines,
    lake outlines), dams and waterfalls — per water body and per map box.
 2. **Attachments of `Editor/LakeMap.aspx`** (CRUD on `lake_map`): list, one item, file bytes, create, update, delete.
    envmap is the master of `lake_map` for this path (envfish-db `script02_Proc.sql`, `sp_lake_map_*`).
+3. **Documents of a water body** (`LakeDocumentController`, envmap-only table `lake_doc`): list, one item, file bytes,
+   create, delete (`sp_lake_doc_*`). File rules: `Maps/DocumentFileTypes.cs`.
 
 **Caller chain:** frontend → cproxy → **docapi** → envmap. docapi is the only caller; it keeps the public routes, the
 admin-role check for writes and any cache. History: `CHANGELOG.md`. Local runbook with host details: `docs/do-update.md`
@@ -19,6 +21,7 @@ admin-role check for writes and any cache. History: `CHANGELOG.md`. Local runboo
   localhost + the csnode VPC address only.
 - **Never call docapi from here.** The dependency is one-way: docapi → envmap.
 - **No table access.** Reads only through the `fn_*` functions, writes only through `sp_lake_map_insert/update/delete`
+  and `sp_lake_doc_insert/delete`
   (`envfish-db/mysql/envmap`, test-first there: `UNIT_TESTS/unit_test@EnvmapWrite.sql`). A new read or write is a new
   database object there first, then a store method here.
 - **envmap replicates two-way** (droplet ↔ local mysql-local, `envfish-db/mysql/envmap/replication/README.md`). A write
