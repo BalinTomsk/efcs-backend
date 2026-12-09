@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EnvMap.Configuration;
 using EnvMap.Maps;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -128,6 +129,52 @@ public class MySqlEngineTests
         {
             bool deleted = await store.DeleteDocumentAsync(TestLake, created.Id, default);
             bool twice = await store.DeleteDocumentAsync(TestLake, created.Id, default);
+            await Assert.That(deleted).IsTrue();
+            await Assert.That(twice).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task RegulationZones_RoundTripThroughTheProcedures()
+    {
+        MySqlEnvmapStore? store = Store();
+        if (store is null)
+        {
+            return;
+        }
+        string square = RegulationZoneShape.ToGeometryJson(JsonDocument.Parse(
+            """{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,46]]]}""").RootElement, 1000);
+        var record = new RegulationZoneRecord("ZZ", "T1", 9998, "Test zone", "envmap test", square);
+
+        RegulationZoneWriteResult created = await store.InsertRegulationZoneAsync(record, default);
+        try
+        {
+            RegulationZoneWriteResult again = await store.InsertRegulationZoneAsync(record, default);
+            RegulationZoneRow row = (await store.ListRegulationZonesAsync("zz", "t1", default)).Single();
+            JsonElement feature = (await store.RegulationZoneAsync(created.Id!.Value, default))!.Value;
+            string renamed = await store.UpdateRegulationZoneAsync(created.Id.Value,
+                new RegulationZoneRecord(null, null, null, "", null, null), default);
+            JsonElement after = (await store.RegulationZoneAsync(created.Id.Value, default))!.Value;
+            string bowtie = await store.UpdateRegulationZoneAsync(created.Id.Value, new RegulationZoneRecord(null, null,
+                null, null, null, """{"type":"Polygon","coordinates":[[[-80,45],[-79,46],[-79,45],[-80,46],[-80,45]]]}"""),
+                default);
+            string missing = await store.UpdateRegulationZoneAsync(int.MaxValue, record, default);
+
+            await Assert.That(created.Status).IsEqualTo("created");
+            await Assert.That(again).IsEqualTo(new RegulationZoneWriteResult(created.Id, "duplicate"));
+            await Assert.That(row.Zone).IsEqualTo(9998);
+            await Assert.That(row.Name).IsEqualTo("Test zone");
+            await Assert.That(row.Bbox).IsEquivalentTo(new[] { -80d, 45, -79, 46 });
+            await Assert.That(feature.GetProperty("geometry").GetProperty("coordinates")[0][1][0].GetDouble()).IsEqualTo(-79);
+            await Assert.That(renamed).IsEqualTo("updated");
+            await Assert.That(after.GetProperty("properties").GetProperty("name").ValueKind).IsEqualTo(JsonValueKind.Null);
+            await Assert.That(bowtie).IsEqualTo("invalid_shape");
+            await Assert.That(missing).IsEqualTo("not_found");
+        }
+        finally
+        {
+            bool deleted = await store.DeleteRegulationZoneAsync(created.Id!.Value, default);
+            bool twice = await store.DeleteRegulationZoneAsync(created.Id.Value, default);
             await Assert.That(deleted).IsTrue();
             await Assert.That(twice).IsFalse();
         }

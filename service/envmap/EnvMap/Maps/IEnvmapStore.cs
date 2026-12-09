@@ -4,7 +4,7 @@ namespace EnvMap.Maps;
 
 /// <summary>
 /// Every read and write of the MySQL <c>envmap</c> database. Reads go only through the <c>fn_*</c> functions and writes
-/// only through the <c>sp_lake_map_*</c> / <c>sp_lake_doc_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no
+/// only through the <c>sp_lake_map_*</c> / <c>sp_lake_doc_*</c> / <c>sp_regulation_zone_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no
 /// statement names a table.
 /// </summary>
 public interface IEnvmapStore
@@ -54,6 +54,24 @@ public interface IEnvmapStore
 
     /// <summary><c>sp_lake_doc_delete</c>: false when the id is not a document of this water body.</summary>
     Task<bool> DeleteDocumentAsync(string lakeId, int documentId, CancellationToken ct);
+
+    /// <summary><c>fn_regulation_zone_list_json</c>: the regulation zones of a country / state (null = all), ordered by
+    /// country, state, zone, without the shape.</summary>
+    Task<IReadOnlyList<RegulationZoneRow>> ListRegulationZonesAsync(string? country, string? state, CancellationToken ct);
+
+    /// <summary><c>fn_regulation_zone_geojson</c>: one zone as a GeoJSON Feature with its shape, or null when unknown.</summary>
+    Task<JsonElement?> RegulationZoneAsync(int zoneId, CancellationToken ct);
+
+    /// <summary><c>sp_regulation_zone_insert</c>: status <c>created</c>, <c>duplicate</c> (the id of the stored zone)
+    /// or <c>invalid_shape</c>.</summary>
+    Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_regulation_zone_update</c> (a null field keeps the stored value): status <c>updated</c>,
+    /// <c>not_found</c>, <c>duplicate</c> or <c>invalid_shape</c>.</summary>
+    Task<string> UpdateRegulationZoneAsync(int zoneId, RegulationZoneRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_regulation_zone_delete</c>: false when the id is unknown.</summary>
+    Task<bool> DeleteRegulationZoneAsync(int zoneId, CancellationToken ct);
 
     /// <summary>A <c>SELECT 1</c> round trip; throws when the database is unreachable.</summary>
     Task PingAsync(CancellationToken ct);
@@ -111,6 +129,21 @@ public sealed record LakeDocumentRecord(byte[] File, string Name, string? Title,
 /// <summary>Result of <c>sp_lake_doc_insert</c>.</summary>
 public sealed record LakeDocumentWriteResult(int Id, string Status);
 
+/// <summary>One row of <c>fn_regulation_zone_list_json</c> (no shape). <c>Bbox</c> is [west, south, east, north].</summary>
+public sealed record RegulationZoneRow(int Id, string Country, string State, int Zone, string? Name, string? Source,
+    string? Stamp, double[]? Bbox);
+
+/// <summary>
+/// The values one <c>sp_regulation_zone_insert</c> / <c>_update</c> call writes. On update a null field keeps the
+/// stored value, and an empty <see cref="Name"/> / <see cref="Source"/> clears it.
+/// </summary>
+/// <param name="GeometryJson">A compact GeoJSON Polygon / MultiPolygon (<see cref="RegulationZoneShape"/>).</param>
+public sealed record RegulationZoneRecord(string? Country, string? State, int? Zone, string? Name, string? Source,
+    string? GeometryJson);
+
+/// <summary>Result of <c>sp_regulation_zone_insert</c>; <c>Id</c> is null for <c>invalid_shape</c>.</summary>
+public sealed record RegulationZoneWriteResult(int? Id, string Status);
+
 /// <summary>The envmap database is down, slow, behind an open breaker, or not configured → 503.</summary>
 public sealed class EnvmapStoreUnavailableException : Exception
 {
@@ -165,5 +198,13 @@ public sealed class UnconfiguredEnvmapStore : IEnvmapStore
     public Task<LakeDocumentWriteResult> InsertDocumentAsync(string lakeId, LakeDocumentRecord record,
         CancellationToken ct) => throw Off();
     public Task<bool> DeleteDocumentAsync(string lakeId, int documentId, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<RegulationZoneRow>> ListRegulationZonesAsync(string? country, string? state,
+        CancellationToken ct) => throw Off();
+    public Task<JsonElement?> RegulationZoneAsync(int zoneId, CancellationToken ct) => throw Off();
+    public Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct) =>
+        throw Off();
+    public Task<string> UpdateRegulationZoneAsync(int zoneId, RegulationZoneRecord record, CancellationToken ct) =>
+        throw Off();
+    public Task<bool> DeleteRegulationZoneAsync(int zoneId, CancellationToken ct) => throw Off();
     public Task PingAsync(CancellationToken ct) => throw Off();
 }
