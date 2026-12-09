@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 - **New: regulation-zone shapes.** `RegulationZoneController` under `/api/v1/envmap/zones`: list (filter by country
   and state, no shape, with `bbox`), one zone as a GeoJSON Feature, create, update (PATCH, given fields only), delete.
   The shape is GeoJSON (Polygon, MultiPolygon, Feature or FeatureCollection of polygons), checked and normalised to one
