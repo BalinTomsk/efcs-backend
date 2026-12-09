@@ -1,7 +1,7 @@
 # envmap (C# / .NET 10) — Agent Context
 
 The map service on **csnode**. It is the only code that talks to the MySQL `envmap` database (debian-mysql droplet,
-`envfish-db/mysql/envmap`). Four surfaces, all under `/api/v1/envmap/`:
+`envfish-db/mysql/envmap`). Five surfaces, all under `/api/v1/envmap/`:
 
 1. **Map layers of `Resources/wfRiverViewer.aspx`** (read): water-body contours (`Lake_Shape`: river centre lines,
    lake outlines), dams and waterfalls — per water body and per map box.
@@ -12,6 +12,9 @@ The map service on **csnode**. It is the only code that talks to the MySQL `envm
 4. **Regulation-zone shapes** (`RegulationZoneController`, envmap-only table `regulation_zone`): list, one zone as
    GeoJSON, create, update, delete (`sp_regulation_zone_*`). Shape rules: `Maps/RegulationZoneShape.cs`. docapi lets
    only admins call these routes, reads included.
+5. **Map-zone shapes** (`MapZoneController`, envmap-only table `map_zone`): administrative areas that fishing
+   regulations name (country, state / province, county, municipality): list, areas at a point, one area as GeoJSON,
+   create, update, delete (`sp_map_zone_*`). Same shape rules; admins only through docapi.
 
 **Caller chain:** frontend → cproxy → **docapi** → envmap. docapi is the only caller; it keeps the public routes, the
 admin-role check for writes and any cache. History: `CHANGELOG.md`. Local runbook with host details: `docs/do-update.md`
@@ -24,7 +27,7 @@ admin-role check for writes and any cache. History: `CHANGELOG.md`. Local runboo
   localhost + the csnode VPC address only.
 - **Never call docapi from here.** The dependency is one-way: docapi → envmap.
 - **No table access.** Reads only through the `fn_*` functions, writes only through `sp_lake_map_insert/update/delete`,
-  `sp_lake_doc_insert/delete` and `sp_regulation_zone_insert/update/delete`
+  `sp_lake_doc_insert/delete`, `sp_regulation_zone_insert/update/delete` and `sp_map_zone_insert/update/delete`
   (`envfish-db/mysql/envmap`, test-first there: `UNIT_TESTS/unit_test@EnvmapWrite.sql`). A new read or write is a new
   database object there first, then a store method here.
 - **envmap replicates two-way** (droplet ↔ local mysql-local, `envfish-db/mysql/envmap/replication/README.md`). A write
