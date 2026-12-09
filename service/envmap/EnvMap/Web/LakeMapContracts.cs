@@ -82,15 +82,16 @@ public sealed record RegulationZoneWriteResponse(int Id, string Status,
 
 /// <summary>
 /// Body of <c>POST /api/v1/envmap/map-zones</c> and <c>PATCH /api/v1/envmap/map-zones/{zoneId}</c>. <see cref="Level"/>
-/// is <c>country</c>, <c>state</c>, <c>county</c> or <c>municipality</c> and says which names are set: country only;
-/// + state; + state + county; + state + municipality (county optional). <see cref="Geometry"/> is GeoJSON as for
-/// regulation zones. On PATCH a missing or null field keeps the stored value, and an empty string clears State, County,
+/// is <c>country</c>, <c>state</c>, <c>region</c>, <c>county</c> or <c>municipality</c> and says which names are set:
+/// country only; + state; + state + region; + state + county; + state + municipality (county optional). <see cref="Geometry"/> is GeoJSON as for
+/// regulation zones. On PATCH a missing or null field keeps the stored value, and an empty string clears State, Region, County,
 /// Municipality, Code, Name or Source.
 /// </summary>
 public sealed record MapZoneWriteRequest(
     string? Level,
     string? Country,
     string? State,
+    string? Region,
     string? County,
     string? Municipality,
     string? Code,

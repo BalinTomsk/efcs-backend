@@ -22,7 +22,7 @@ public class MapZoneApiTests
     public async Task List_PassesNormalisedFilters()
     {
         var store = new FakeStore();
-        store.MapZones.Add(new MapZoneRow(1, "county", "US", "AL", "Bibb", null, "01007", "Bibb County", null,
+        store.MapZones.Add(new MapZoneRow(1, "county", "US", "AL", null, "Bibb", null, "01007", "Bibb County", null,
             "2026-12-09T10:00:00Z", [-87.5, 32.8, -86.9, 33.2]));
         await using WebApplicationFactory<Program> factory = Factory(store);
 
@@ -40,7 +40,7 @@ public class MapZoneApiTests
     [Arguments("?state=ON")]
     [Arguments("?country=CA&county=Muskoka")]
     [Arguments("?country=CAN")]
-    [Arguments("?level=region")]
+    [Arguments("?level=parish")]
     [Arguments("?limit=0")]
     [Arguments("?limit=5001")]
     public async Task List_BadFilter_Is400(string query)
@@ -84,7 +84,7 @@ public class MapZoneApiTests
         MapZoneRecord written = store.LastMapZoneInsert!;
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Created);
         await Assert.That(body.GetProperty("data").GetProperty("id").GetInt32()).IsEqualTo(41);
-        await Assert.That(written).IsEqualTo(new MapZoneRecord("municipality", "CA", "ON", "Muskoka", "Bracebridge",
+        await Assert.That(written).IsEqualTo(new MapZoneRecord("municipality", "CA", "ON", null, "Muskoka", "Bracebridge",
             "3544053", null, null, """{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,46],[-80,45]]]}"""));
     }
 
@@ -117,6 +117,9 @@ public class MapZoneApiTests
     [Arguments("""{"level":"county","country":"US","state":"AL","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
     [Arguments("""{"level":"county","country":"US","state":"AL","county":"Bibb","municipality":"Centreville","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
     [Arguments("""{"level":"municipality","country":"US","state":"AL","county":"Bibb","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
+    [Arguments("""{"level":"region","country":"US","state":"AL","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
+    [Arguments("""{"level":"county","country":"US","state":"AL","region":"North","county":"Bibb","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
+    [Arguments("""{"level":"region","country":"US","state":"AL","region":"North","county":"Bibb","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
     [Arguments("""{"level":"state","country":"US","state":"AL"}""")]
     [Arguments("""{"level":"state","country":"US","state":"AL","geometry":{"type":"Point","coordinates":[-80,45]}}""")]
     [Arguments("""{"level":"state","country":"US","state":"AL","code":"012345678901234567890","geometry":{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,45]]]}}""")]
@@ -135,8 +138,8 @@ public class MapZoneApiTests
     public async Task At_ReturnsEveryLevel()
     {
         var store = new FakeStore();
-        store.MapZones.Add(new MapZoneRow(1, "state", "US", "AL", null, null, null, "Alabama", null, null, null));
-        store.MapZones.Add(new MapZoneRow(2, "county", "US", "AL", "Bibb", null, null, null, null, null, null));
+        store.MapZones.Add(new MapZoneRow(1, "state", "US", "AL", null, null, null, null, "Alabama", null, null, null));
+        store.MapZones.Add(new MapZoneRow(2, "county", "US", "AL", null, "Bibb", null, null, null, null, null, null));
         await using WebApplicationFactory<Program> factory = Factory(store);
         HttpClient client = factory.CreateClient();
 
@@ -173,7 +176,7 @@ public class MapZoneApiTests
             Json("""{"level":"county","municipality":"","name":" Bibb County "}"""));
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        await Assert.That(store.LastMapZoneUpdate).IsEqualTo((9, new MapZoneRecord("county", null, null, null, "",
+        await Assert.That(store.LastMapZoneUpdate).IsEqualTo((9, new MapZoneRecord("county", null, null, null, null, "",
             null, "Bibb County", null, null)));
     }
 
@@ -220,5 +223,21 @@ public class MapZoneApiTests
         await Assert.That(first.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await Assert.That(store.LastMapZoneDelete).IsEqualTo(9);
         await Assert.That(second.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+    }
+
+    [Test]
+    public async Task Create_Region_201()
+    {
+        var store = new FakeStore();
+        await using WebApplicationFactory<Program> factory = Factory(store);
+
+        HttpResponseMessage response = await factory.CreateClient().PostAsync(Url, Json($$"""
+            {"level":"REGION","country":"CA","state":"QC","region":" Laurentides ","code":"15","geometry":{{Square}}}
+            """));
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Created);
+        await Assert.That(store.LastMapZoneInsert!.Level).IsEqualTo("region");
+        await Assert.That(store.LastMapZoneInsert.Region).IsEqualTo("Laurentides");
+        await Assert.That(store.LastMapZoneInsert.County).IsNull();
     }
 }

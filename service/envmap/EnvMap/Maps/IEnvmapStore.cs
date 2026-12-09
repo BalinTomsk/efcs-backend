@@ -181,21 +181,21 @@ public sealed record RegulationZoneRecord(string? Country, string? State, int? Z
 public sealed record RegulationZoneWriteResult(int? Id, string Status);
 
 /// <summary>One row of <c>fn_map_zone_list_json</c> / <c>fn_map_zone_at_json</c> (no shape). <c>Level</c> is
-/// <c>country</c>, <c>state</c>, <c>county</c> or <c>municipality</c>; <c>Bbox</c> is [west, south, east, north].</summary>
-public sealed record MapZoneRow(int Id, string Level, string Country, string? State, string? County,
+/// <c>country</c>, <c>state</c>, <c>region</c>, <c>county</c> or <c>municipality</c>; <c>Bbox</c> is [west, south, east, north].</summary>
+public sealed record MapZoneRow(int Id, string Level, string Country, string? State, string? Region, string? County,
     string? Municipality, string? Code, string? Name, string? Source, string? Stamp, double[]? Bbox);
 
-/// <summary>Filters of <c>fn_map_zone_list_json</c>; null = any. <c>Query</c> is part of the name, county or
+/// <summary>Filters of <c>fn_map_zone_list_json</c>; null = any. <c>Query</c> is part of the name, region, county or
 /// municipality; <c>Limit</c> null = 500 (the database caps it at 5000).</summary>
 public sealed record MapZoneFilter(string? Country = null, string? State = null, string? Level = null,
     string? County = null, string? Query = null, int? Limit = null);
 
 /// <summary>
 /// The values one <c>sp_map_zone_insert</c> / <c>_update</c> call writes. On update a null field keeps the stored
-/// value, and an empty State / County / Municipality / Code / Name / Source clears it.
+/// value, and an empty State / Region / County / Municipality / Code / Name / Source clears it.
 /// </summary>
 /// <param name="GeometryJson">A compact GeoJSON Polygon / MultiPolygon (<see cref="RegulationZoneShape"/>).</param>
-public sealed record MapZoneRecord(string? Level, string? Country, string? State, string? County,
+public sealed record MapZoneRecord(string? Level, string? Country, string? State, string? Region, string? County,
     string? Municipality, string? Code, string? Name, string? Source, string? GeometryJson);
 
 /// <summary>Result of <c>sp_map_zone_insert</c>; <c>Id</c> is null for <c>invalid_level</c> / <c>invalid_shape</c>.</summary>

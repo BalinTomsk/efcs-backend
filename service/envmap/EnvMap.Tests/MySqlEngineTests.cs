@@ -200,8 +200,8 @@ public class MySqlEngineTests
             """{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,46]]]}""").RootElement, 1000);
         string town = RegulationZoneShape.ToGeometryJson(JsonDocument.Parse(
             """{"type":"Polygon","coordinates":[[[-79.6,45.4],[-79.4,45.4],[-79.4,45.6],[-79.6,45.6]]]}""").RootElement, 1000);
-        var county = new MapZoneRecord("county", "ZZ", "T1", "Test County", null, "99001", "Test County", "envmap test", square);
-        var municipality = new MapZoneRecord("municipality", "ZZ", "T1", "Test County", "Test Town", null, null, null, town);
+        var county = new MapZoneRecord("county", "ZZ", "T1", null, "Test County", null, "99001", "Test County", "envmap test", square);
+        var municipality = new MapZoneRecord("municipality", "ZZ", "T1", null, "Test County", "Test Town", null, null, null, town);
 
         MapZoneWriteResult created = await store.InsertMapZoneAsync(county, default);
         MapZoneWriteResult createdTown = await store.InsertMapZoneAsync(municipality, default);
@@ -214,12 +214,16 @@ public class MySqlEngineTests
                 new MapZoneFilter("ZZ", "T1", "municipality", "Test County", "town", 10), default);
             JsonElement feature = (await store.MapZoneAsync(created.Id!.Value, default))!.Value;
             string renamed = await store.UpdateMapZoneAsync(created.Id.Value,
-                new MapZoneRecord(null, null, null, null, null, null, "", null, null), default);
+                new MapZoneRecord(null, null, null, null, null, null, null, "", null, null), default);
             string wrongLevel = await store.UpdateMapZoneAsync(created.Id.Value,
-                new MapZoneRecord("country", null, null, null, null, null, null, null, null), default);
+                new MapZoneRecord("country", null, null, null, null, null, null, null, null, null), default);
             string missing = await store.UpdateMapZoneAsync(int.MaxValue, county, default);
             IReadOnlyList<MapZoneRow> at = await store.MapZonesAtAsync("ZZ", null, -79.5, 45.5, default);
             IReadOnlyList<MapZoneRow> atCounty = await store.MapZonesAtAsync("ZZ", "county", -79.5, 45.5, default);
+            MapZoneWriteResult region = await store.InsertMapZoneAsync(
+                new MapZoneRecord("region", "ZZ", "T1", "Test Region", null, null, null, null, null, square), default);
+            IReadOnlyList<MapZoneRow> levels = await store.MapZonesAtAsync("ZZ", null, -79.5, 45.5, default);
+            bool regionDeleted = await store.DeleteMapZoneAsync(region.Id!.Value, default);
 
             await Assert.That(created.Status).IsEqualTo("created");
             await Assert.That(createdTown.Status).IsEqualTo("created");
@@ -235,6 +239,10 @@ public class MySqlEngineTests
             await Assert.That(missing).IsEqualTo("not_found");
             await Assert.That(at.Select(r => r.Id)).IsEquivalentTo(new[] { created.Id.Value, createdTown.Id!.Value });
             await Assert.That(atCounty.Single().Id).IsEqualTo(created.Id.Value);
+            await Assert.That(region.Status).IsEqualTo("created");
+            await Assert.That(levels.Select(r => r.Level)).IsEquivalentTo(new[] { "region", "county", "municipality" });
+            await Assert.That(levels[0].Region).IsEqualTo("Test Region");
+            await Assert.That(regionDeleted).IsTrue();
         }
         finally
         {

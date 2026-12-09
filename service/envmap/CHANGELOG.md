@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+- **Map zones: new level `region`** (an area of a state / province above its counties, e.g. a Quebec administrative
+  region): `country`, `state`, `region` are set, no county / municipality. Body field `region` on POST / PATCH (empty
+  clears it on PATCH); list and at-point items carry `region`, ordered country, state, region, county, municipality.
+  Needs envfish-db `load/map_zone_region_upgrade.sql` on the envmap database first (`sp_map_zone_insert` / `_update`
+  take `p_region` after `p_state`, so 0.4.0 cannot write map zones once it is applied).
+
 ## [0.4.0] - 2026-12-09
 
 - **New: map-zone shapes** (administrative areas that fishing regulations name). `MapZoneController` under

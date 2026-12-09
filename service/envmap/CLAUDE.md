@@ -13,7 +13,7 @@ The map service on **csnode**. It is the only code that talks to the MySQL `envm
    GeoJSON, create, update, delete (`sp_regulation_zone_*`). Shape rules: `Maps/RegulationZoneShape.cs`. docapi lets
    only admins call these routes, reads included.
 5. **Map-zone shapes** (`MapZoneController`, envmap-only table `map_zone`): administrative areas that fishing
-   regulations name (country, state / province, county, municipality): list, areas at a point, one area as GeoJSON,
+   regulations name (country, state / province, region, county, municipality): list, areas at a point, one area as GeoJSON,
    create, update, delete (`sp_map_zone_*`). Same shape rules; admins only through docapi.
 
 **Caller chain:** frontend → cproxy → **docapi** → envmap. docapi is the only caller; it keeps the public routes, the
