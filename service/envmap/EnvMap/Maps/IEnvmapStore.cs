@@ -62,6 +62,15 @@ public interface IEnvmapStore
     /// <summary><c>fn_regulation_zone_geojson</c>: one zone as a GeoJSON Feature with its shape, or null when unknown.</summary>
     Task<JsonElement?> RegulationZoneAsync(int zoneId, CancellationToken ct);
 
+    /// <summary><c>fn_regulation_zone_at_json</c>: every zone whose shape contains the point (zones may overlap, so
+    /// there can be several), narrowed by country / state when given.</summary>
+    Task<IReadOnlyList<RegulationZoneRow>> RegulationZonesAtAsync(string? country, string? state, double lon, double lat,
+        CancellationToken ct);
+
+    /// <summary><c>fn_regulation_zone_overlaps_json</c>: the other zones that share area with this one (any country),
+    /// or null when the id is unknown.</summary>
+    Task<IReadOnlyList<RegulationZoneOverlap>?> RegulationZoneOverlapsAsync(int zoneId, CancellationToken ct);
+
     /// <summary><c>sp_regulation_zone_insert</c>: status <c>created</c>, <c>duplicate</c> (the id of the stored zone)
     /// or <c>invalid_shape</c>.</summary>
     Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct);
@@ -133,6 +142,9 @@ public sealed record LakeDocumentWriteResult(int Id, string Status);
 public sealed record RegulationZoneRow(int Id, string Country, string State, int Zone, string? Name, string? Source,
     string? Stamp, double[]? Bbox);
 
+/// <summary>One item of <c>fn_regulation_zone_overlaps_json</c>: a zone that shares area with another.</summary>
+public sealed record RegulationZoneOverlap(int Id, string Country, string State, int Zone, string? Name);
+
 /// <summary>
 /// The values one <c>sp_regulation_zone_insert</c> / <c>_update</c> call writes. On update a null field keeps the
 /// stored value, and an empty <see cref="Name"/> / <see cref="Source"/> clears it.
@@ -201,6 +213,10 @@ public sealed class UnconfiguredEnvmapStore : IEnvmapStore
     public Task<IReadOnlyList<RegulationZoneRow>> ListRegulationZonesAsync(string? country, string? state,
         CancellationToken ct) => throw Off();
     public Task<JsonElement?> RegulationZoneAsync(int zoneId, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<RegulationZoneRow>> RegulationZonesAtAsync(string? country, string? state, double lon,
+        double lat, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<RegulationZoneOverlap>?> RegulationZoneOverlapsAsync(int zoneId, CancellationToken ct) =>
+        throw Off();
     public Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct) =>
         throw Off();
     public Task<string> UpdateRegulationZoneAsync(int zoneId, RegulationZoneRecord record, CancellationToken ct) =>

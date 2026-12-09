@@ -9,6 +9,10 @@
   `regulation_zone` with `fn_regulation_zone_list_json`, `fn_regulation_zone_geojson`, `fn_regulation_zone_bbox`,
   `fn_regulation_zone_shape`, `sp_regulation_zone_insert`, `sp_regulation_zone_update`, `sp_regulation_zone_delete`
   (envfish-db; they must exist on the database before this version runs). docapi lets only admins call these routes.
+- **Zones may overlap** (border waters such as Lake Ontario, special areas). `GET /zones/at?lon&lat[&country&state]`
+  (`fn_regulation_zone_at_json`) returns every zone that contains a point; create / update answer with an `overlaps`
+  warning (`fn_regulation_zone_overlaps_json`: zones of any country that share area; edge neighbours do not count).
+  Overlaps are never refused.
 
 ## [0.2.0] - 2026-12-08
 

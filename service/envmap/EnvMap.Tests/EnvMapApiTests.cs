@@ -303,6 +303,10 @@ public class EnvMapApiTests
         public RegulationZoneRecord? LastZoneInsert;
         public (int, RegulationZoneRecord)? LastZoneUpdate;
         public int? LastZoneDelete;
+        public readonly List<RegulationZoneRow> ZonesAt = [];
+        public (string?, string?, double, double)? LastZonesAt;
+        public IReadOnlyList<RegulationZoneOverlap>? ZoneOverlaps = [];
+        public bool ZoneOverlapsDown;
 
         private static readonly JsonElement Collection =
             JsonDocument.Parse("""{"type":"FeatureCollection","features":[]}""").RootElement;
@@ -425,6 +429,22 @@ public class EnvMapApiTests
         {
             Hit();
             return Task.FromResult(Zone);
+        }
+
+        public Task<IReadOnlyList<RegulationZoneRow>> RegulationZonesAtAsync(string? country, string? state, double lon,
+            double lat, CancellationToken ct)
+        {
+            Hit();
+            LastZonesAt = (country, state, lon, lat);
+            return Task.FromResult<IReadOnlyList<RegulationZoneRow>>(ZonesAt);
+        }
+
+        public Task<IReadOnlyList<RegulationZoneOverlap>?> RegulationZoneOverlapsAsync(int zoneId, CancellationToken ct)
+        {
+            Hit();
+            return ZoneOverlapsDown
+                ? throw new EnvmapStoreUnavailableException("down")
+                : Task.FromResult(ZoneOverlaps);
         }
 
         public Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct)

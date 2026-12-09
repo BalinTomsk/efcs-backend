@@ -171,6 +171,24 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
         _guard.ReadAsync("zone get", async t => ParseOrNull(await ScalarAsync(
             "SELECT fn_regulation_zone_geojson(@id)", t, ("@id", zoneId))), ct);
 
+    public Task<IReadOnlyList<RegulationZoneRow>> RegulationZonesAtAsync(string? country, string? state, double lon,
+        double lat, CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<RegulationZoneRow>>("zones at point", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_regulation_zone_at_json(@country, @state, @lon, @lat)", t,
+                ("@country", country), ("@state", state), ("@lon", lon), ("@lat", lat));
+            return json is string text
+                ? JsonSerializer.Deserialize<List<RegulationZoneRow>>(text, ListJson) ?? []
+                : [];
+        }, ct);
+
+    public Task<IReadOnlyList<RegulationZoneOverlap>?> RegulationZoneOverlapsAsync(int zoneId, CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<RegulationZoneOverlap>?>("zone overlaps", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_regulation_zone_overlaps_json(@id)", t, ("@id", zoneId));
+            return json is string text ? JsonSerializer.Deserialize<List<RegulationZoneOverlap>>(text, ListJson) : null;
+        }, ct);
+
     public Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct) =>
         _guard.WriteAsync("zone insert", async t =>
         {

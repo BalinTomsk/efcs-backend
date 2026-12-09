@@ -141,6 +141,59 @@ public class RegulationZoneApiTests
     }
 
     [Test]
+    public async Task At_ReturnsEveryZoneAtThePoint_BothCountries()
+    {
+        var store = new FakeStore();
+        store.ZonesAt.Add(new RegulationZoneRow(1, "CA", "ON", 6, "FMZ 6", null, null, null));
+        store.ZonesAt.Add(new RegulationZoneRow(2, "US", "NY", 6, "Region 6", null, null, null));
+        await using WebApplicationFactory<Program> factory = Factory(store);
+        HttpClient client = factory.CreateClient();
+
+        JsonElement all = await client.GetFromJsonAsync<JsonElement>($"{Url}/at?lon=-77.5&lat=43.6");
+        await client.GetAsync($"{Url}/at?lon=-77.5&lat=43.6&country=us&state=ny");
+
+        await Assert.That(all.GetProperty("data").GetArrayLength()).IsEqualTo(2);
+        await Assert.That(store.LastZonesAt).IsEqualTo(("US", "NY", -77.5, 43.6));
+    }
+
+    [Test]
+    [Arguments("?lat=43")]
+    [Arguments("?lon=-77")]
+    [Arguments("?lon=-200&lat=43")]
+    [Arguments("?lon=-77&lat=91")]
+    [Arguments("?lon=-77&lat=43&state=NY")]
+    public async Task At_BadPoint_Is400(string query)
+    {
+        var store = new FakeStore();
+        await using WebApplicationFactory<Program> factory = Factory(store);
+
+        HttpResponseMessage response = await factory.CreateClient().GetAsync($"{Url}/at{query}");
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(store.Calls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Create_ReportsOverlaps_AndLeavesThemOutWhenTheyCannotBeRead()
+    {
+        var store = new FakeStore { ZoneOverlaps = [new RegulationZoneOverlap(2, "US", "NY", 6, "Region 6")] };
+        await using WebApplicationFactory<Program> factory = Factory(store);
+        HttpClient client = factory.CreateClient();
+        string body = $$"""{"country":"CA","state":"ON","zone":6,"geometry":{{Square}}}""";
+
+        HttpResponseMessage response = await client.PostAsync(Url, Json(body));
+        JsonElement data = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        store.ZoneOverlapsDown = true;
+        HttpResponseMessage down = await client.PostAsync(Url, Json(body));
+        JsonElement downData = (await down.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Created);
+        await Assert.That(data.GetProperty("overlaps")[0].GetProperty("country").GetString()).IsEqualTo("US");
+        await Assert.That(down.StatusCode).IsEqualTo(HttpStatusCode.Created);
+        await Assert.That(downData.TryGetProperty("overlaps", out _)).IsFalse();
+    }
+
+    [Test]
     public async Task Update_NullKeeps_BlankClears()
     {
         var store = new FakeStore();

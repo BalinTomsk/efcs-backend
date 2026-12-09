@@ -159,6 +159,10 @@ public class MySqlEngineTests
                 null, null, null, """{"type":"Polygon","coordinates":[[[-80,45],[-79,46],[-79,45],[-80,46],[-80,45]]]}"""),
                 default);
             string missing = await store.UpdateRegulationZoneAsync(int.MaxValue, record, default);
+            IReadOnlyList<RegulationZoneRow> at = await store.RegulationZonesAtAsync("ZZ", "T1", -79.5, 45.5, default);
+            IReadOnlyList<RegulationZoneRow> outside = await store.RegulationZonesAtAsync("ZZ", "T1", -70, 45.5, default);
+            IReadOnlyList<RegulationZoneOverlap>? overlaps = await store.RegulationZoneOverlapsAsync(created.Id.Value, default);
+            IReadOnlyList<RegulationZoneOverlap>? unknown = await store.RegulationZoneOverlapsAsync(int.MaxValue, default);
 
             await Assert.That(created.Status).IsEqualTo("created");
             await Assert.That(again).IsEqualTo(new RegulationZoneWriteResult(created.Id, "duplicate"));
@@ -170,6 +174,10 @@ public class MySqlEngineTests
             await Assert.That(after.GetProperty("properties").GetProperty("name").ValueKind).IsEqualTo(JsonValueKind.Null);
             await Assert.That(bowtie).IsEqualTo("invalid_shape");
             await Assert.That(missing).IsEqualTo("not_found");
+            await Assert.That(at.Single().Id).IsEqualTo(created.Id!.Value);
+            await Assert.That(outside.Count).IsEqualTo(0);
+            await Assert.That(overlaps).IsNotNull();
+            await Assert.That(unknown).IsNull();
         }
         finally
         {

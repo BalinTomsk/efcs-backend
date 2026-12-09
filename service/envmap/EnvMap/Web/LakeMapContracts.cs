@@ -70,5 +70,12 @@ public sealed record RegulationZoneWriteRequest(
     string? Source,
     System.Text.Json.JsonElement? Geometry);
 
-/// <summary>Result of a zone write: the zone id and <c>created</c> / <c>updated</c> / <c>deleted</c>.</summary>
-public sealed record RegulationZoneWriteResponse(int Id, string Status);
+/// <summary>
+/// Result of a zone write: the zone id and <c>created</c> / <c>updated</c> / <c>deleted</c>. After a create or update,
+/// <see cref="Overlaps"/> lists the stored zones that share area with this one (any country: border waters, special
+/// areas). Overlaps are allowed; this is a warning only. Left out after a delete, and when it could not be read.
+/// </summary>
+public sealed record RegulationZoneWriteResponse(int Id, string Status,
+    [property: System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RegulationZoneOverlap>? Overlaps = null);

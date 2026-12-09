@@ -52,6 +52,32 @@ public sealed partial class RegulationZoneController : ControllerBase
         return ApiResponse<IReadOnlyList<RegulationZoneRow>>.Ok(await _store.ListRegulationZonesAsync(c, s, ct));
     }
 
+    /// <summary><c>GET /zones/at?lon=&amp;lat=[&amp;country=&amp;state=]</c>: every zone whose shape contains the point,
+    /// ordered by country, state, zone, without shapes. Zones may overlap (border waters, special areas), so the list
+    /// can hold several, of one or both countries; give the point's country / state to keep one jurisdiction's.</summary>
+    [HttpGet("at")]
+    public async Task<ApiResponse<IReadOnlyList<RegulationZoneRow>>> ZonesAt([FromQuery] double? lon,
+        [FromQuery] double? lat, [FromQuery] string? country, [FromQuery] string? state, CancellationToken ct)
+    {
+        _activity?.Record("zones at point");
+        if (lon is null || lat is null)
+        {
+            throw new EnvmapRequestException("lon and lat are required");
+        }
+        if (lon is < -180 or > 180 || lat is < -90 or > 90 || double.IsNaN(lon.Value) || double.IsNaN(lat.Value))
+        {
+            throw new EnvmapRequestException("lon must be -180..180 and lat -90..90");
+        }
+        string? c = Country(country, required: false);
+        string? s = State(state, required: false);
+        if (s is not null && c is null)
+        {
+            throw new EnvmapRequestException("state needs country");
+        }
+        return ApiResponse<IReadOnlyList<RegulationZoneRow>>.Ok(
+            await _store.RegulationZonesAtAsync(c, s, lon.Value, lat.Value, ct));
+    }
+
     /// <summary><c>GET /zones/{zoneId}</c>: one zone as a GeoJSON Feature with its shape; 404 when unknown.</summary>
     [HttpGet("{zoneId:int}")]
     public async Task<ApiResponse<JsonElement>> GetZone(int zoneId, CancellationToken ct)
@@ -81,8 +107,8 @@ public sealed partial class RegulationZoneController : ControllerBase
         RegulationZoneWriteResult result = await _store.InsertRegulationZoneAsync(record, ct);
         return result.Status switch
         {
-            "created" => StatusCode(StatusCodes.Status201Created,
-                ApiResponse<RegulationZoneWriteResponse>.Ok(new RegulationZoneWriteResponse(result.Id!.Value, "created"))),
+            "created" => StatusCode(StatusCodes.Status201Created, ApiResponse<RegulationZoneWriteResponse>.Ok(
+                new RegulationZoneWriteResponse(result.Id!.Value, "created", await OverlapsAsync(result.Id.Value, ct)))),
             "duplicate" => throw new EnvmapConflictException(
                 $"Zone {record.Zone} of {record.Country} {record.State} is already stored as id {result.Id}; update it instead"),
             _ => throw InvalidShape(),
@@ -110,7 +136,8 @@ public sealed partial class RegulationZoneController : ControllerBase
         }
         return await _store.UpdateRegulationZoneAsync(id, record, ct) switch
         {
-            "updated" => ApiResponse<RegulationZoneWriteResponse>.Ok(new RegulationZoneWriteResponse(id, "updated")),
+            "updated" => ApiResponse<RegulationZoneWriteResponse>.Ok(
+                new RegulationZoneWriteResponse(id, "updated", await OverlapsAsync(id, ct))),
             "not_found" => throw NotFound(id),
             "duplicate" => throw new EnvmapConflictException(
                 "Another zone already has this country, state and zone number"),
@@ -127,6 +154,20 @@ public sealed partial class RegulationZoneController : ControllerBase
         return await _store.DeleteRegulationZoneAsync(id, ct)
             ? ApiResponse<RegulationZoneWriteResponse>.Ok(new RegulationZoneWriteResponse(id, "deleted"))
             : throw NotFound(id);
+    }
+
+    /// <summary>The overlap warning after a write. The write is already done, so a failed read leaves the warning out
+    /// (null) instead of turning the answer into a 503.</summary>
+    private async Task<IReadOnlyList<RegulationZoneOverlap>?> OverlapsAsync(int zoneId, CancellationToken ct)
+    {
+        try
+        {
+            return await _store.RegulationZoneOverlapsAsync(zoneId, ct);
+        }
+        catch (EnvmapStoreUnavailableException)
+        {
+            return null;
+        }
     }
 
     // ---- input checks -------------------------------------------------------------------------------------------

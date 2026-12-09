@@ -26,8 +26,9 @@ All JSON answers use the platform envelope `{ data, error, meta }`. Errors: 400 
 | POST | `/lake/{lakeId}/documents` | `sp_lake_doc_insert` | 201 `created`, or 200 `existing` (same file already attached) |
 | DELETE | `/lake/{lakeId}/documents/{documentId}` | `sp_lake_doc_delete` | 404 when not a document of this water body |
 | GET | `/zones[?country=CA[&state=ON]]` | `fn_regulation_zone_list_json` | regulation zones by country, state, zone; no shape; `bbox` [w, s, e, n] |
+| GET | `/zones/at?lon&lat[&country&state]` | `fn_regulation_zone_at_json` | every zone containing the point (zones may overlap: border waters, special areas); filter by the point's country / state |
 | GET | `/zones/{zoneId}` | `fn_regulation_zone_geojson` | one zone as a GeoJSON Feature with its shape |
-| POST | `/zones` | `sp_regulation_zone_insert` | 201 `created`; 409 when the zone of that country/state is stored; 400 invalid shape |
+| POST | `/zones` | `sp_regulation_zone_insert`, `fn_regulation_zone_overlaps_json` | 201 `created` + `overlaps` warning; 409 when the zone of that country/state is stored; 400 invalid shape |
 | PATCH | `/zones/{zoneId}` | `sp_regulation_zone_update` | given fields only; 404, 409 duplicate, 400 invalid shape |
 | DELETE | `/zones/{zoneId}` | `sp_regulation_zone_delete` | 404 when unknown |
 | GET | `/ping` | `SELECT 1` | 503 when MySQL does not answer |
@@ -72,7 +73,13 @@ MultiPolygon. `geometry` is GeoJSON in [longitude, latitude]: a Polygon, a Multi
 FeatureCollection of polygon features (they become one MultiPolygon); it may also come as a string that holds the
 GeoJSON. Heights are dropped and open rings closed; the database refuses a shape that is not valid (a ring that
 crosses itself). At most `EnvMap__MaxFileBytes` characters of GeoJSON. PATCH: a missing or null field keeps the stored
-value, an empty `name` / `source` clears it, a new geometry sets the stamp. Zones are in the envmap-only table
+value, an empty `name` / `source` clears it, a new geometry sets the stamp.
+
+Zones may overlap, within one jurisdiction (a special area on a regular zone) and across the border (an Ontario FMZ
+and a New York DEC region on Lake Ontario both carry number 6). Nothing refuses an overlap. A create or update answers
+with `overlaps` (the stored zones, any country, that share area with it; edge neighbours do not count) as a warning,
+and `/zones/at` returns every zone at a point. To find the zone of a source / mouth, give the point's country and
+state (`dbo.Tributaries.state`): the zone number only means something inside one jurisdiction. Zones are in the envmap-only table
 `regulation_zone`.
 
 Configuration (env file, `enc:v1:` values allowed with `FF_MASTER_KEY_FILE`): `MYSQL_ENVMAP_URL` (JDBC URL or
