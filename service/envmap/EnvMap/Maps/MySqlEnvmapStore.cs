@@ -231,6 +231,71 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
             return Convert.ToString(await command.ExecuteScalarAsync(t)) == "deleted";
         }, ct);
 
+    public Task<IReadOnlyList<MapZoneRow>> ListMapZonesAsync(MapZoneFilter filter, CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<MapZoneRow>>("map zone list", async t =>
+        {
+            object? json = await ScalarAsync(
+                "SELECT fn_map_zone_list_json(@country, @state, @level, @county, @query, @limit)", t,
+                ("@country", filter.Country), ("@state", filter.State), ("@level", filter.Level),
+                ("@county", filter.County), ("@query", filter.Query), ("@limit", filter.Limit));
+            return json is string text ? JsonSerializer.Deserialize<List<MapZoneRow>>(text, ListJson) ?? [] : [];
+        }, ct);
+
+    public Task<JsonElement?> MapZoneAsync(int zoneId, CancellationToken ct) =>
+        _guard.ReadAsync("map zone get", async t => ParseOrNull(await ScalarAsync(
+            "SELECT fn_map_zone_geojson(@id)", t, ("@id", zoneId))), ct);
+
+    public Task<IReadOnlyList<MapZoneRow>> MapZonesAtAsync(string? country, string? level, double lon, double lat,
+        CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<MapZoneRow>>("map zones at point", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_map_zone_at_json(@country, @level, @lon, @lat)", t,
+                ("@country", country), ("@level", level), ("@lon", lon), ("@lat", lat));
+            return json is string text ? JsonSerializer.Deserialize<List<MapZoneRow>>(text, ListJson) ?? [] : [];
+        }, ct);
+
+    public Task<MapZoneWriteResult> InsertMapZoneAsync(MapZoneRecord record, CancellationToken ct) =>
+        _guard.WriteAsync("map zone insert", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText =
+                "CALL sp_map_zone_insert(@level, @country, @state, @county, @municipality, @code, @name, @source, " +
+                "@geojson, @out_id, @out_status); SELECT @out_id, @out_status;";
+            AddMapZoneRecord(command, record);
+            await using MySqlDataReader reader = await command.ExecuteReaderAsync(t);
+            if (!await reader.ReadAsync(t) || reader.IsDBNull(1))
+            {
+                throw new InvalidOperationException("sp_map_zone_insert returned no status");
+            }
+            int? id = reader.IsDBNull(0) ? null : Convert.ToInt32(reader.GetValue(0));
+            return new MapZoneWriteResult(id, reader.GetString(1));
+        }, ct);
+
+    public Task<string> UpdateMapZoneAsync(int zoneId, MapZoneRecord record, CancellationToken ct) =>
+        _guard.WriteAsync("map zone update", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText =
+                "CALL sp_map_zone_update(@id, @level, @country, @state, @county, @municipality, @code, @name, " +
+                "@source, @geojson, @out_status); SELECT @out_status;";
+            command.Parameters.AddWithValue("@id", zoneId);
+            AddMapZoneRecord(command, record);
+            return Convert.ToString(await command.ExecuteScalarAsync(t))
+                   ?? throw new InvalidOperationException("sp_map_zone_update returned no status");
+        }, ct);
+
+    public Task<bool> DeleteMapZoneAsync(int zoneId, CancellationToken ct) =>
+        _guard.WriteAsync("map zone delete", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText = "CALL sp_map_zone_delete(@id, @out_status); SELECT @out_status;";
+            command.Parameters.AddWithValue("@id", zoneId);
+            return Convert.ToString(await command.ExecuteScalarAsync(t)) == "deleted";
+        }, ct);
+
     public Task PingAsync(CancellationToken ct) =>
         _guard.ReadAsync("ping", async t => await ScalarAsync("SELECT 1", t), ct);
 
@@ -257,6 +322,19 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
         command.Parameters.AddWithValue("@country", (object?)record.Country ?? DBNull.Value);
         command.Parameters.AddWithValue("@state", (object?)record.State ?? DBNull.Value);
         command.Parameters.AddWithValue("@zone", (object?)record.Zone ?? DBNull.Value);
+        command.Parameters.AddWithValue("@name", (object?)record.Name ?? DBNull.Value);
+        command.Parameters.AddWithValue("@source", (object?)record.Source ?? DBNull.Value);
+        command.Parameters.Add("@geojson", MySqlDbType.LongText).Value = (object?)record.GeometryJson ?? DBNull.Value;
+    }
+
+    private static void AddMapZoneRecord(MySqlCommand command, MapZoneRecord record)
+    {
+        command.Parameters.AddWithValue("@level", (object?)record.Level ?? DBNull.Value);
+        command.Parameters.AddWithValue("@country", (object?)record.Country ?? DBNull.Value);
+        command.Parameters.AddWithValue("@state", (object?)record.State ?? DBNull.Value);
+        command.Parameters.AddWithValue("@county", (object?)record.County ?? DBNull.Value);
+        command.Parameters.AddWithValue("@municipality", (object?)record.Municipality ?? DBNull.Value);
+        command.Parameters.AddWithValue("@code", (object?)record.Code ?? DBNull.Value);
         command.Parameters.AddWithValue("@name", (object?)record.Name ?? DBNull.Value);
         command.Parameters.AddWithValue("@source", (object?)record.Source ?? DBNull.Value);
         command.Parameters.Add("@geojson", MySqlDbType.LongText).Value = (object?)record.GeometryJson ?? DBNull.Value;

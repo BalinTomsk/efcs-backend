@@ -307,6 +307,16 @@ public class EnvMapApiTests
         public (string?, string?, double, double)? LastZonesAt;
         public IReadOnlyList<RegulationZoneOverlap>? ZoneOverlaps = [];
         public bool ZoneOverlapsDown;
+        public readonly List<MapZoneRow> MapZones = [];
+        public MapZoneFilter? LastMapZoneFilter;
+        public JsonElement? MapZone;
+        public MapZoneWriteResult MapZoneInsertResult = new(41, "created");
+        public string MapZoneUpdateStatus = "updated";
+        public bool MapZoneDeleteFound = true;
+        public MapZoneRecord? LastMapZoneInsert;
+        public (int, MapZoneRecord)? LastMapZoneUpdate;
+        public int? LastMapZoneDelete;
+        public (string?, string?, double, double)? LastMapZonesAt;
 
         private static readonly JsonElement Collection =
             JsonDocument.Parse("""{"type":"FeatureCollection","features":[]}""").RootElement;
@@ -466,6 +476,48 @@ public class EnvMapApiTests
             Hit();
             LastZoneDelete = zoneId;
             return Task.FromResult(ZoneDeleteFound);
+        }
+
+        public Task<IReadOnlyList<MapZoneRow>> ListMapZonesAsync(MapZoneFilter filter, CancellationToken ct)
+        {
+            Hit();
+            LastMapZoneFilter = filter;
+            return Task.FromResult<IReadOnlyList<MapZoneRow>>(MapZones);
+        }
+
+        public Task<JsonElement?> MapZoneAsync(int zoneId, CancellationToken ct)
+        {
+            Hit();
+            return Task.FromResult(MapZone);
+        }
+
+        public Task<IReadOnlyList<MapZoneRow>> MapZonesAtAsync(string? country, string? level, double lon, double lat,
+            CancellationToken ct)
+        {
+            Hit();
+            LastMapZonesAt = (country, level, lon, lat);
+            return Task.FromResult<IReadOnlyList<MapZoneRow>>(MapZones);
+        }
+
+        public Task<MapZoneWriteResult> InsertMapZoneAsync(MapZoneRecord record, CancellationToken ct)
+        {
+            Hit();
+            LastMapZoneInsert = record;
+            return Task.FromResult(MapZoneInsertResult);
+        }
+
+        public Task<string> UpdateMapZoneAsync(int zoneId, MapZoneRecord record, CancellationToken ct)
+        {
+            Hit();
+            LastMapZoneUpdate = (zoneId, record);
+            return Task.FromResult(MapZoneUpdateStatus);
+        }
+
+        public Task<bool> DeleteMapZoneAsync(int zoneId, CancellationToken ct)
+        {
+            Hit();
+            LastMapZoneDelete = zoneId;
+            return Task.FromResult(MapZoneDeleteFound);
         }
 
         public Task PingAsync(CancellationToken ct)

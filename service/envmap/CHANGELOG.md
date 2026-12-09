@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+- **New: map-zone shapes** (administrative areas that fishing regulations name). `MapZoneController` under
+  `/api/v1/envmap/map-zones`: list (filter by country, state, level, county, part of a name; `limit` 1..5000, default
+  500; no shape, with `bbox`), `GET /map-zones/at?lon&lat[&country&level]` (every area at a point, country down to
+  municipality), one area as a GeoJSON Feature, create, update (PATCH, given fields only), delete. `level` is
+  `country`, `state`, `county` or `municipality` and fixes which names are set. Shapes use the regulation-zone rules
+  (`RegulationZoneShape`). Storage: new envmap-only table `map_zone` with `fn_map_zone_list_json`,
+  `fn_map_zone_geojson`, `fn_map_zone_at_json`, `sp_map_zone_insert`, `sp_map_zone_update`, `sp_map_zone_delete`
+  (envfish-db; they must exist on the database before this version runs). docapi lets only admins call these routes.
+
 ## [0.3.0] - 2026-12-09
 
 - **New: regulation-zone shapes.** `RegulationZoneController` under `/api/v1/envmap/zones`: list (filter by country

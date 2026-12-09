@@ -187,4 +187,63 @@ public class MySqlEngineTests
             await Assert.That(twice).IsFalse();
         }
     }
+
+    [Test]
+    public async Task MapZones_RoundTripThroughTheProcedures()
+    {
+        MySqlEnvmapStore? store = Store();
+        if (store is null)
+        {
+            return;
+        }
+        string square = RegulationZoneShape.ToGeometryJson(JsonDocument.Parse(
+            """{"type":"Polygon","coordinates":[[[-80,45],[-79,45],[-79,46],[-80,46]]]}""").RootElement, 1000);
+        string town = RegulationZoneShape.ToGeometryJson(JsonDocument.Parse(
+            """{"type":"Polygon","coordinates":[[[-79.6,45.4],[-79.4,45.4],[-79.4,45.6],[-79.6,45.6]]]}""").RootElement, 1000);
+        var county = new MapZoneRecord("county", "ZZ", "T1", "Test County", null, "99001", "Test County", "envmap test", square);
+        var municipality = new MapZoneRecord("municipality", "ZZ", "T1", "Test County", "Test Town", null, null, null, town);
+
+        MapZoneWriteResult created = await store.InsertMapZoneAsync(county, default);
+        MapZoneWriteResult createdTown = await store.InsertMapZoneAsync(municipality, default);
+        try
+        {
+            MapZoneWriteResult again = await store.InsertMapZoneAsync(county, default);
+            MapZoneWriteResult badLevel = await store.InsertMapZoneAsync(county with { Level = "state" }, default);
+            IReadOnlyList<MapZoneRow> rows = await store.ListMapZonesAsync(new MapZoneFilter("zz", "t1"), default);
+            IReadOnlyList<MapZoneRow> towns = await store.ListMapZonesAsync(
+                new MapZoneFilter("ZZ", "T1", "municipality", "Test County", "town", 10), default);
+            JsonElement feature = (await store.MapZoneAsync(created.Id!.Value, default))!.Value;
+            string renamed = await store.UpdateMapZoneAsync(created.Id.Value,
+                new MapZoneRecord(null, null, null, null, null, null, "", null, null), default);
+            string wrongLevel = await store.UpdateMapZoneAsync(created.Id.Value,
+                new MapZoneRecord("country", null, null, null, null, null, null, null, null), default);
+            string missing = await store.UpdateMapZoneAsync(int.MaxValue, county, default);
+            IReadOnlyList<MapZoneRow> at = await store.MapZonesAtAsync("ZZ", null, -79.5, 45.5, default);
+            IReadOnlyList<MapZoneRow> atCounty = await store.MapZonesAtAsync("ZZ", "county", -79.5, 45.5, default);
+
+            await Assert.That(created.Status).IsEqualTo("created");
+            await Assert.That(createdTown.Status).IsEqualTo("created");
+            await Assert.That(again).IsEqualTo(new MapZoneWriteResult(created.Id, "duplicate"));
+            await Assert.That(badLevel).IsEqualTo(new MapZoneWriteResult(null, "invalid_level"));
+            await Assert.That(rows.Select(r => r.Level)).IsEquivalentTo(new[] { "county", "municipality" });
+            await Assert.That(rows[0].Code).IsEqualTo("99001");
+            await Assert.That(rows[0].Bbox).IsEquivalentTo(new[] { -80d, 45, -79, 46 });
+            await Assert.That(towns.Single().Municipality).IsEqualTo("Test Town");
+            await Assert.That(feature.GetProperty("properties").GetProperty("county").GetString()).IsEqualTo("Test County");
+            await Assert.That(renamed).IsEqualTo("updated");
+            await Assert.That(wrongLevel).IsEqualTo("invalid_level");
+            await Assert.That(missing).IsEqualTo("not_found");
+            await Assert.That(at.Select(r => r.Id)).IsEquivalentTo(new[] { created.Id.Value, createdTown.Id!.Value });
+            await Assert.That(atCounty.Single().Id).IsEqualTo(created.Id.Value);
+        }
+        finally
+        {
+            bool deleted = await store.DeleteMapZoneAsync(created.Id!.Value, default);
+            bool deletedTown = await store.DeleteMapZoneAsync(createdTown.Id!.Value, default);
+            bool twice = await store.DeleteMapZoneAsync(created.Id.Value, default);
+            await Assert.That(deleted).IsTrue();
+            await Assert.That(deletedTown).IsTrue();
+            await Assert.That(twice).IsFalse();
+        }
+    }
 }

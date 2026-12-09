@@ -4,7 +4,7 @@ namespace EnvMap.Maps;
 
 /// <summary>
 /// Every read and write of the MySQL <c>envmap</c> database. Reads go only through the <c>fn_*</c> functions and writes
-/// only through the <c>sp_lake_map_*</c> / <c>sp_lake_doc_*</c> / <c>sp_regulation_zone_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no
+/// only through the <c>sp_lake_map_*</c> / <c>sp_lake_doc_*</c> / <c>sp_regulation_zone_*</c> / <c>sp_map_zone_*</c> procedures (<c>envfish-db/mysql/envmap</c>); no
 /// statement names a table.
 /// </summary>
 public interface IEnvmapStore
@@ -82,6 +82,30 @@ public interface IEnvmapStore
     /// <summary><c>sp_regulation_zone_delete</c>: false when the id is unknown.</summary>
     Task<bool> DeleteRegulationZoneAsync(int zoneId, CancellationToken ct);
 
+    /// <summary><c>fn_map_zone_list_json</c>: administrative areas (country / state / county / municipality), every
+    /// filter optional, ordered country, state, level, county, municipality, at most <c>Limit</c> rows,
+    /// without the shape.</summary>
+    Task<IReadOnlyList<MapZoneRow>> ListMapZonesAsync(MapZoneFilter filter, CancellationToken ct);
+
+    /// <summary><c>fn_map_zone_geojson</c>: one area as a GeoJSON Feature with its shape, or null when unknown.</summary>
+    Task<JsonElement?> MapZoneAsync(int zoneId, CancellationToken ct);
+
+    /// <summary><c>fn_map_zone_at_json</c>: every area whose shape contains the point (levels nest, so a point gives its
+    /// country, state, county and municipality when stored), narrowed by country / level when given.</summary>
+    Task<IReadOnlyList<MapZoneRow>> MapZonesAtAsync(string? country, string? level, double lon, double lat,
+        CancellationToken ct);
+
+    /// <summary><c>sp_map_zone_insert</c>: status <c>created</c>, <c>duplicate</c> (the id of the stored area),
+    /// <c>invalid_level</c> or <c>invalid_shape</c>.</summary>
+    Task<MapZoneWriteResult> InsertMapZoneAsync(MapZoneRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_map_zone_update</c> (a null field keeps the stored value, an empty name clears it): status
+    /// <c>updated</c>, <c>not_found</c>, <c>duplicate</c>, <c>invalid_level</c> or <c>invalid_shape</c>.</summary>
+    Task<string> UpdateMapZoneAsync(int zoneId, MapZoneRecord record, CancellationToken ct);
+
+    /// <summary><c>sp_map_zone_delete</c>: false when the id is unknown.</summary>
+    Task<bool> DeleteMapZoneAsync(int zoneId, CancellationToken ct);
+
     /// <summary>A <c>SELECT 1</c> round trip; throws when the database is unreachable.</summary>
     Task PingAsync(CancellationToken ct);
 }
@@ -156,6 +180,27 @@ public sealed record RegulationZoneRecord(string? Country, string? State, int? Z
 /// <summary>Result of <c>sp_regulation_zone_insert</c>; <c>Id</c> is null for <c>invalid_shape</c>.</summary>
 public sealed record RegulationZoneWriteResult(int? Id, string Status);
 
+/// <summary>One row of <c>fn_map_zone_list_json</c> / <c>fn_map_zone_at_json</c> (no shape). <c>Level</c> is
+/// <c>country</c>, <c>state</c>, <c>county</c> or <c>municipality</c>; <c>Bbox</c> is [west, south, east, north].</summary>
+public sealed record MapZoneRow(int Id, string Level, string Country, string? State, string? County,
+    string? Municipality, string? Code, string? Name, string? Source, string? Stamp, double[]? Bbox);
+
+/// <summary>Filters of <c>fn_map_zone_list_json</c>; null = any. <c>Query</c> is part of the name, county or
+/// municipality; <c>Limit</c> null = 500 (the database caps it at 5000).</summary>
+public sealed record MapZoneFilter(string? Country = null, string? State = null, string? Level = null,
+    string? County = null, string? Query = null, int? Limit = null);
+
+/// <summary>
+/// The values one <c>sp_map_zone_insert</c> / <c>_update</c> call writes. On update a null field keeps the stored
+/// value, and an empty State / County / Municipality / Code / Name / Source clears it.
+/// </summary>
+/// <param name="GeometryJson">A compact GeoJSON Polygon / MultiPolygon (<see cref="RegulationZoneShape"/>).</param>
+public sealed record MapZoneRecord(string? Level, string? Country, string? State, string? County,
+    string? Municipality, string? Code, string? Name, string? Source, string? GeometryJson);
+
+/// <summary>Result of <c>sp_map_zone_insert</c>; <c>Id</c> is null for <c>invalid_level</c> / <c>invalid_shape</c>.</summary>
+public sealed record MapZoneWriteResult(int? Id, string Status);
+
 /// <summary>The envmap database is down, slow, behind an open breaker, or not configured → 503.</summary>
 public sealed class EnvmapStoreUnavailableException : Exception
 {
@@ -222,5 +267,13 @@ public sealed class UnconfiguredEnvmapStore : IEnvmapStore
     public Task<string> UpdateRegulationZoneAsync(int zoneId, RegulationZoneRecord record, CancellationToken ct) =>
         throw Off();
     public Task<bool> DeleteRegulationZoneAsync(int zoneId, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<MapZoneRow>> ListMapZonesAsync(MapZoneFilter filter, CancellationToken ct) =>
+        throw Off();
+    public Task<JsonElement?> MapZoneAsync(int zoneId, CancellationToken ct) => throw Off();
+    public Task<IReadOnlyList<MapZoneRow>> MapZonesAtAsync(string? country, string? level, double lon, double lat,
+        CancellationToken ct) => throw Off();
+    public Task<MapZoneWriteResult> InsertMapZoneAsync(MapZoneRecord record, CancellationToken ct) => throw Off();
+    public Task<string> UpdateMapZoneAsync(int zoneId, MapZoneRecord record, CancellationToken ct) => throw Off();
+    public Task<bool> DeleteMapZoneAsync(int zoneId, CancellationToken ct) => throw Off();
     public Task PingAsync(CancellationToken ct) => throw Off();
 }
