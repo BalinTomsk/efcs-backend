@@ -260,7 +260,7 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
             await using MySqlConnection connection = await OpenAsync(t);
             await using MySqlCommand command = connection.CreateCommand();
             command.CommandText =
-                "CALL sp_map_zone_insert(@level, @country, @state, @county, @municipality, @code, @name, @source, " +
+                "CALL sp_map_zone_insert(@level, @country, @state, @region, @county, @municipality, @code, @name, @source, " +
                 "@geojson, @out_id, @out_status); SELECT @out_id, @out_status;";
             AddMapZoneRecord(command, record);
             await using MySqlDataReader reader = await command.ExecuteReaderAsync(t);
@@ -278,7 +278,7 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
             await using MySqlConnection connection = await OpenAsync(t);
             await using MySqlCommand command = connection.CreateCommand();
             command.CommandText =
-                "CALL sp_map_zone_update(@id, @level, @country, @state, @county, @municipality, @code, @name, " +
+                "CALL sp_map_zone_update(@id, @level, @country, @state, @region, @county, @municipality, @code, @name, " +
                 "@source, @geojson, @out_status); SELECT @out_status;";
             command.Parameters.AddWithValue("@id", zoneId);
             AddMapZoneRecord(command, record);
@@ -332,6 +332,7 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
         command.Parameters.AddWithValue("@level", (object?)record.Level ?? DBNull.Value);
         command.Parameters.AddWithValue("@country", (object?)record.Country ?? DBNull.Value);
         command.Parameters.AddWithValue("@state", (object?)record.State ?? DBNull.Value);
+        command.Parameters.AddWithValue("@region", (object?)record.Region ?? DBNull.Value);
         command.Parameters.AddWithValue("@county", (object?)record.County ?? DBNull.Value);
         command.Parameters.AddWithValue("@municipality", (object?)record.Municipality ?? DBNull.Value);
         command.Parameters.AddWithValue("@code", (object?)record.Code ?? DBNull.Value);

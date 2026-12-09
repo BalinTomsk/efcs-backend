@@ -31,7 +31,7 @@ All JSON answers use the platform envelope `{ data, error, meta }`. Errors: 400 
 | POST | `/zones` | `sp_regulation_zone_insert`, `fn_regulation_zone_overlaps_json` | 201 `created` + `overlaps` warning; 409 when the zone of that country/state is stored; 400 invalid shape |
 | PATCH | `/zones/{zoneId}` | `sp_regulation_zone_update` | given fields only; 404, 409 duplicate, 400 invalid shape |
 | DELETE | `/zones/{zoneId}` | `sp_regulation_zone_delete` | 404 when unknown |
-| GET | `/map-zones[?country&state&level&county&q&limit]` | `fn_map_zone_list_json` | administrative areas (country, state, county, municipality); no shape; `bbox`; `limit` 1..5000 (500) |
+| GET | `/map-zones[?country&state&level&county&q&limit]` | `fn_map_zone_list_json` | administrative areas (country, state, region, county, municipality); no shape; `bbox`; `limit` 1..5000 (500) |
 | GET | `/map-zones/at?lon&lat[&country&level]` | `fn_map_zone_at_json` | every area containing the point, country down to municipality |
 | GET | `/map-zones/{zoneId}` | `fn_map_zone_geojson` | one area as a GeoJSON Feature with its shape |
 | POST | `/map-zones` | `sp_map_zone_insert` | 201 `created`; 409 when the area is stored; 400 names do not fit the level / invalid shape |
@@ -100,12 +100,13 @@ is an administrative area that fishing regulations name, at one of four levels:
 |---|---|
 | `country` | `country` only |
 | `state` | `country`, `state` |
+| `region` | `country`, `state`, `region` (an area above the counties, e.g. a Quebec administrative region) |
 | `county` | `country`, `state`, `county` |
 | `municipality` | `country`, `state`, `municipality`; `county` optional (the county it is in) |
 
-One row per (level, country, state, county, municipality); names compare case-insensitive. `code` is the official code
+One row per (level, country, state, region, county, municipality); names compare case-insensitive. `code` is the official code
 when there is one (US FIPS, StatCan CDUID / CSDUID). `geometry` follows the regulation-zone rules above. PATCH: a missing
-or null field keeps the stored value; an empty `state`, `county`, `municipality`, `code`, `name` or `source` clears it;
+or null field keeps the stored value; an empty `state`, `region`, `county`, `municipality`, `code`, `name` or `source` clears it;
 the names must still fit the level. Areas of different levels nest; `/map-zones/at` returns all of them at a point.
 Areas are in the envmap-only table `map_zone`.
 

@@ -9,7 +9,7 @@ namespace EnvMap.Web.Controllers;
 
 /// <summary>
 /// Administrative areas (<c>map_zone</c>) that fishing regulations name: the boundary polygon of a country, a state /
-/// province, a county or a municipality. List, the areas at a point, one area with its shape, create, update, delete.
+/// province, a region, a county or a municipality. List, the areas at a point, one area with its shape, create, update, delete.
 /// <para><strong>Internal.</strong> docapi is the only caller and lets only admins through (all six routes). Writes
 /// trust their caller.</para>
 /// <para>Inputs are checked here first, so a bad value is a 400 and never a database fault that counts against the
@@ -25,7 +25,7 @@ public sealed class MapZoneController : ControllerBase
     internal const int MaxCodeLength = 20;
     internal const int MaxTextLength = 255;
     internal const int MaxLimit = 5000;
-    internal static readonly string[] Levels = ["country", "state", "county", "municipality"];
+    internal static readonly string[] Levels = ["country", "state", "region", "county", "municipality"];
 
     private readonly IEnvmapStore _store;
     private readonly EnvMapOptions _options;
@@ -114,6 +114,7 @@ public sealed class MapZoneController : ControllerBase
         var record = new MapZoneRecord(Level(request.Level, required: true),
             RegulationZoneController.Country(request.Country, required: true),
             RegulationZoneController.State(request.State, required: false),
+            Text(request.Region, "region", MaxCountyLength),
             Text(request.County, "county", MaxCountyLength),
             Text(request.Municipality, "municipality", MaxMunicipalityLength),
             Text(request.Code, "code", MaxCodeLength), Text(request.Name, "name", MaxTextLength),
@@ -146,14 +147,15 @@ public sealed class MapZoneController : ControllerBase
         var record = new MapZoneRecord(Level(request.Level, required: false),
             RegulationZoneController.Country(request.Country, required: false),
             request.State is null ? null : RegulationZoneController.State(request.State, required: false) ?? string.Empty,
+            Patch(request.Region, "region", MaxCountyLength),
             Patch(request.County, "county", MaxCountyLength),
             Patch(request.Municipality, "municipality", MaxMunicipalityLength),
             Patch(request.Code, "code", MaxCodeLength), Patch(request.Name, "name", MaxTextLength),
             Patch(request.Source, "source", MaxTextLength), Shape(request.Geometry));
-        if (record == new MapZoneRecord(null, null, null, null, null, null, null, null, null))
+        if (record == new MapZoneRecord(null, null, null, null, null, null, null, null, null, null))
         {
             throw new EnvmapRequestException(
-                "give at least one of level, country, state, county, municipality, code, name, source, geometry");
+                "give at least one of level, country, state, region, county, municipality, code, name, source, geometry");
         }
         return await _store.UpdateMapZoneAsync(id, record, ct) switch
         {
@@ -184,8 +186,8 @@ public sealed class MapZoneController : ControllerBase
         new("the shape is not a valid polygon (for example a ring crosses itself)");
 
     private static EnvmapRequestException InvalidLevel() =>
-        new("the names do not fit the level: country = country only; state = + state; county = + state + county; " +
-            "municipality = + state + municipality (county optional)");
+        new("the names do not fit the level: country = country only; state = + state; region = + state + region; " +
+            "county = + state + county; municipality = + state + municipality (county optional)");
 
     private static int ZoneId(int zoneId) =>
         zoneId > 0 ? zoneId : throw new EnvmapRequestException("zone id must be a positive integer");
@@ -195,11 +197,11 @@ public sealed class MapZoneController : ControllerBase
         string? trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
         if (trimmed is null)
         {
-            return required ? throw new EnvmapRequestException("level (country, state, county or municipality) is required") : null;
+            return required ? throw new EnvmapRequestException("level (country, state, region, county or municipality) is required") : null;
         }
         return Levels.Contains(trimmed)
             ? trimmed
-            : throw new EnvmapRequestException("level must be country, state, county or municipality");
+            : throw new EnvmapRequestException("level must be country, state, region, county or municipality");
     }
 
     /// <summary>On create the names must fit the level (the database checks it again, and on update).</summary>
@@ -207,10 +209,11 @@ public sealed class MapZoneController : ControllerBase
     {
         bool ok = r.Level switch
         {
-            "country" => r.State is null && r.County is null && r.Municipality is null,
-            "state" => r.State is not null && r.County is null && r.Municipality is null,
-            "county" => r.State is not null && r.County is not null && r.Municipality is null,
-            _ => r.State is not null && r.Municipality is not null,
+            "country" => r.State is null && r.Region is null && r.County is null && r.Municipality is null,
+            "state" => r.State is not null && r.Region is null && r.County is null && r.Municipality is null,
+            "region" => r.State is not null && r.Region is not null && r.County is null && r.Municipality is null,
+            "county" => r.State is not null && r.Region is null && r.County is not null && r.Municipality is null,
+            _ => r.State is not null && r.Region is null && r.Municipality is not null,
         };
         if (!ok)
         {
