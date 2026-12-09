@@ -156,6 +156,81 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
             return Convert.ToString(await command.ExecuteScalarAsync(t)) == "deleted";
         }, ct);
 
+    public Task<IReadOnlyList<RegulationZoneRow>> ListRegulationZonesAsync(string? country, string? state,
+        CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<RegulationZoneRow>>("zone list", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_regulation_zone_list_json(@country, @state)", t,
+                ("@country", country), ("@state", state));
+            return json is string text
+                ? JsonSerializer.Deserialize<List<RegulationZoneRow>>(text, ListJson) ?? []
+                : [];
+        }, ct);
+
+    public Task<JsonElement?> RegulationZoneAsync(int zoneId, CancellationToken ct) =>
+        _guard.ReadAsync("zone get", async t => ParseOrNull(await ScalarAsync(
+            "SELECT fn_regulation_zone_geojson(@id)", t, ("@id", zoneId))), ct);
+
+    public Task<IReadOnlyList<RegulationZoneRow>> RegulationZonesAtAsync(string? country, string? state, double lon,
+        double lat, CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<RegulationZoneRow>>("zones at point", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_regulation_zone_at_json(@country, @state, @lon, @lat)", t,
+                ("@country", country), ("@state", state), ("@lon", lon), ("@lat", lat));
+            return json is string text
+                ? JsonSerializer.Deserialize<List<RegulationZoneRow>>(text, ListJson) ?? []
+                : [];
+        }, ct);
+
+    public Task<IReadOnlyList<RegulationZoneOverlap>?> RegulationZoneOverlapsAsync(int zoneId, CancellationToken ct) =>
+        _guard.ReadAsync<IReadOnlyList<RegulationZoneOverlap>?>("zone overlaps", async t =>
+        {
+            object? json = await ScalarAsync("SELECT fn_regulation_zone_overlaps_json(@id)", t, ("@id", zoneId));
+            return json is string text ? JsonSerializer.Deserialize<List<RegulationZoneOverlap>>(text, ListJson) : null;
+        }, ct);
+
+    public Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct) =>
+        _guard.WriteAsync("zone insert", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText =
+                "CALL sp_regulation_zone_insert(@country, @state, @zone, @name, @source, @geojson, @out_id, @out_status); " +
+                "SELECT @out_id, @out_status;";
+            AddZoneRecord(command, record);
+            await using MySqlDataReader reader = await command.ExecuteReaderAsync(t);
+            if (!await reader.ReadAsync(t) || reader.IsDBNull(1))
+            {
+                throw new InvalidOperationException("sp_regulation_zone_insert returned no status");
+            }
+            int? id = reader.IsDBNull(0) ? null : Convert.ToInt32(reader.GetValue(0));
+            return new RegulationZoneWriteResult(id, reader.GetString(1));
+        }, ct);
+
+    public Task<string> UpdateRegulationZoneAsync(int zoneId, RegulationZoneRecord record, CancellationToken ct) =>
+        _guard.WriteAsync("zone update", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText =
+                "CALL sp_regulation_zone_update(@id, @country, @state, @zone, @name, @source, @geojson, @out_status); " +
+                "SELECT @out_status;";
+            command.Parameters.AddWithValue("@id", zoneId);
+            AddZoneRecord(command, record);
+            return Convert.ToString(await command.ExecuteScalarAsync(t))
+                   ?? throw new InvalidOperationException("sp_regulation_zone_update returned no status");
+        }, ct);
+
+    public Task<bool> DeleteRegulationZoneAsync(int zoneId, CancellationToken ct) =>
+        _guard.WriteAsync("zone delete", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t);
+            await using MySqlCommand command = connection.CreateCommand();
+            command.CommandText = "CALL sp_regulation_zone_delete(@id, @out_status); SELECT @out_status;";
+            command.Parameters.AddWithValue("@id", zoneId);
+            return Convert.ToString(await command.ExecuteScalarAsync(t)) == "deleted";
+        }, ct);
+
     public Task PingAsync(CancellationToken ct) =>
         _guard.ReadAsync("ping", async t => await ScalarAsync("SELECT 1", t), ct);
 
@@ -175,6 +250,16 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
         command.Parameters.AddWithValue("@lon", (object?)record.Lon ?? DBNull.Value);
         command.Parameters.AddWithValue("@tag", (object?)record.Tag ?? DBNull.Value);
         command.Parameters.Add("@stamp", MySqlDbType.DateTime).Value = (object?)record.StampUtc ?? DBNull.Value;
+    }
+
+    private static void AddZoneRecord(MySqlCommand command, RegulationZoneRecord record)
+    {
+        command.Parameters.AddWithValue("@country", (object?)record.Country ?? DBNull.Value);
+        command.Parameters.AddWithValue("@state", (object?)record.State ?? DBNull.Value);
+        command.Parameters.AddWithValue("@zone", (object?)record.Zone ?? DBNull.Value);
+        command.Parameters.AddWithValue("@name", (object?)record.Name ?? DBNull.Value);
+        command.Parameters.AddWithValue("@source", (object?)record.Source ?? DBNull.Value);
+        command.Parameters.Add("@geojson", MySqlDbType.LongText).Value = (object?)record.GeometryJson ?? DBNull.Value;
     }
 
     private async Task<MySqlConnection> OpenAsync(CancellationToken ct)

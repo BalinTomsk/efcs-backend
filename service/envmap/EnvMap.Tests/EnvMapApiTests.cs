@@ -294,6 +294,19 @@ public class EnvMapApiTests
         public LakeDocumentRecord? LastDocumentInsert;
         public (string, int)? LastDocumentDelete;
         public bool DocumentDeleteFound = true;
+        public readonly List<RegulationZoneRow> Zones = [];
+        public (string?, string?)? LastZoneFilter;
+        public JsonElement? Zone;
+        public RegulationZoneWriteResult ZoneInsertResult = new(31, "created");
+        public string ZoneUpdateStatus = "updated";
+        public bool ZoneDeleteFound = true;
+        public RegulationZoneRecord? LastZoneInsert;
+        public (int, RegulationZoneRecord)? LastZoneUpdate;
+        public int? LastZoneDelete;
+        public readonly List<RegulationZoneRow> ZonesAt = [];
+        public (string?, string?, double, double)? LastZonesAt;
+        public IReadOnlyList<RegulationZoneOverlap>? ZoneOverlaps = [];
+        public bool ZoneOverlapsDown;
 
         private static readonly JsonElement Collection =
             JsonDocument.Parse("""{"type":"FeatureCollection","features":[]}""").RootElement;
@@ -402,6 +415,57 @@ public class EnvMapApiTests
             Hit();
             LastDocumentDelete = (lakeId, documentId);
             return Task.FromResult(DocumentDeleteFound);
+        }
+
+        public Task<IReadOnlyList<RegulationZoneRow>> ListRegulationZonesAsync(string? country, string? state,
+            CancellationToken ct)
+        {
+            Hit();
+            LastZoneFilter = (country, state);
+            return Task.FromResult<IReadOnlyList<RegulationZoneRow>>(Zones);
+        }
+
+        public Task<JsonElement?> RegulationZoneAsync(int zoneId, CancellationToken ct)
+        {
+            Hit();
+            return Task.FromResult(Zone);
+        }
+
+        public Task<IReadOnlyList<RegulationZoneRow>> RegulationZonesAtAsync(string? country, string? state, double lon,
+            double lat, CancellationToken ct)
+        {
+            Hit();
+            LastZonesAt = (country, state, lon, lat);
+            return Task.FromResult<IReadOnlyList<RegulationZoneRow>>(ZonesAt);
+        }
+
+        public Task<IReadOnlyList<RegulationZoneOverlap>?> RegulationZoneOverlapsAsync(int zoneId, CancellationToken ct)
+        {
+            Hit();
+            return ZoneOverlapsDown
+                ? throw new EnvmapStoreUnavailableException("down")
+                : Task.FromResult(ZoneOverlaps);
+        }
+
+        public Task<RegulationZoneWriteResult> InsertRegulationZoneAsync(RegulationZoneRecord record, CancellationToken ct)
+        {
+            Hit();
+            LastZoneInsert = record;
+            return Task.FromResult(ZoneInsertResult);
+        }
+
+        public Task<string> UpdateRegulationZoneAsync(int zoneId, RegulationZoneRecord record, CancellationToken ct)
+        {
+            Hit();
+            LastZoneUpdate = (zoneId, record);
+            return Task.FromResult(ZoneUpdateStatus);
+        }
+
+        public Task<bool> DeleteRegulationZoneAsync(int zoneId, CancellationToken ct)
+        {
+            Hit();
+            LastZoneDelete = zoneId;
+            return Task.FromResult(ZoneDeleteFound);
         }
 
         public Task PingAsync(CancellationToken ct)

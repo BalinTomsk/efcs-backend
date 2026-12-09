@@ -56,3 +56,26 @@ public sealed record LakeDocumentItem(int Id, string Name, string TypeName, stri
 
 /// <summary>Result of a document write: the document id and <c>created</c> / <c>existing</c> / <c>deleted</c>.</summary>
 public sealed record LakeDocumentWriteResponse(string LakeId, int Id, string Status);
+
+/// <summary>
+/// Body of <c>POST /api/v1/envmap/zones</c> and <c>PATCH /api/v1/envmap/zones/{zoneId}</c>. <see cref="Geometry"/> is
+/// GeoJSON (Polygon, MultiPolygon, Feature or FeatureCollection of polygons, [longitude, latitude]). On PATCH a missing
+/// or null field keeps the stored value, and an empty <see cref="Name"/> / <see cref="Source"/> clears it.
+/// </summary>
+public sealed record RegulationZoneWriteRequest(
+    string? Country,
+    string? State,
+    int? Zone,
+    string? Name,
+    string? Source,
+    System.Text.Json.JsonElement? Geometry);
+
+/// <summary>
+/// Result of a zone write: the zone id and <c>created</c> / <c>updated</c> / <c>deleted</c>. After a create or update,
+/// <see cref="Overlaps"/> lists the stored zones that share area with this one (any country: border waters, special
+/// areas). Overlaps are allowed; this is a warning only. Left out after a delete, and when it could not be read.
+/// </summary>
+public sealed record RegulationZoneWriteResponse(int Id, string Status,
+    [property: System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RegulationZoneOverlap>? Overlaps = null);

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+- **New: regulation-zone shapes.** `RegulationZoneController` under `/api/v1/envmap/zones`: list (filter by country
+  and state, no shape, with `bbox`), one zone as a GeoJSON Feature, create, update (PATCH, given fields only), delete.
+  The shape is GeoJSON (Polygon, MultiPolygon, Feature or FeatureCollection of polygons), checked and normalised to one
+  Polygon / MultiPolygon by `RegulationZoneShape` before the database. Storage: new envmap-only table
+  `regulation_zone` with `fn_regulation_zone_list_json`, `fn_regulation_zone_geojson`, `fn_regulation_zone_bbox`,
+  `fn_regulation_zone_shape`, `sp_regulation_zone_insert`, `sp_regulation_zone_update`, `sp_regulation_zone_delete`
+  (envfish-db; they must exist on the database before this version runs). docapi lets only admins call these routes.
+- **Zones may overlap** (border waters such as Lake Ontario, special areas). `GET /zones/at?lon&lat[&country&state]`
+  (`fn_regulation_zone_at_json`) returns every zone that contains a point; create / update answer with an `overlaps`
+  warning (`fn_regulation_zone_overlaps_json`: zones of any country that share area; edge neighbours do not count).
+  Overlaps are never refused.
+
 ## [0.2.0] - 2026-12-08
 
 - **New: documents of a water body.** `LakeDocumentController` under `/api/v1/envmap/lake/{lakeId}/documents`: list,
