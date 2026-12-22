@@ -56,6 +56,23 @@ public sealed class EnvMapController : ControllerBase
         return ApiResponse<JsonElement>.Ok(shapes ?? EmptyCollection(lake));
     }
 
+    /// <summary><c>GET /lake/{lakeId}/depth?detail=&amp;limit=</c>: the depth contours of one water body as a GeoJSON
+    /// FeatureCollection, shallowest first; empty <c>features</c> when it has none. <c>detail</c> = steps across the lake
+    /// to keep (omit = as stored); <c>limit</c> = most contours, longest first (omit = 600).</summary>
+    [HttpGet("lake/{lakeId}/depth")]
+    public async Task<ApiResponse<JsonElement>> LakeDepth(string lakeId, [FromQuery] int? detail, [FromQuery] int? limit,
+        CancellationToken ct)
+    {
+        Record("lake depth");
+        string lake = LakeId(lakeId);
+        if (detail is < 1 or > MaxDetail)
+        {
+            throw new EnvmapRequestException($"detail must be 1..{MaxDetail}");
+        }
+        JsonElement? depth = await _store.LakeDepthAsync(lake, detail, Limit(limit), ct);
+        return ApiResponse<JsonElement>.Ok(depth ?? EmptyCollection(lake));
+    }
+
     /// <summary><c>GET /shapes?west=&amp;south=&amp;east=&amp;north=&amp;zoom=&amp;limit=</c>: the map-tile read.</summary>
     [HttpGet("shapes")]
     public async Task<ApiResponse<JsonElement>> ShapesInBox([FromQuery] double? west, [FromQuery] double? south,

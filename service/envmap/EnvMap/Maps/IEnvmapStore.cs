@@ -12,6 +12,10 @@ public interface IEnvmapStore
     /// <summary><c>fn_lake_shape_geojson</c>: the shapes of one water body, or null when it has none.</summary>
     Task<JsonElement?> LakeShapesAsync(string lakeId, int? detail, CancellationToken ct);
 
+    /// <summary><c>fn_lake_depth_geojson</c>: the depth contours inside one water body's outline, or null when it has no
+    /// outline.</summary>
+    Task<JsonElement?> LakeDepthAsync(string lakeId, int? detail, int? limit, CancellationToken ct);
+
     /// <summary><c>fn_shapes_bbox_geojson</c>: the shapes that cross a box, simplified for a zoom level.</summary>
     Task<JsonElement> ShapesInBoxAsync(MapBox box, int zoom, int? limit, CancellationToken ct);
 
@@ -239,6 +243,7 @@ public sealed class UnconfiguredEnvmapStore : IEnvmapStore
     private static EnvmapStoreUnavailableException Off() => new("The envmap database is not configured (MYSQL_ENVMAP_URL)");
 
     public Task<JsonElement?> LakeShapesAsync(string lakeId, int? detail, CancellationToken ct) => throw Off();
+    public Task<JsonElement?> LakeDepthAsync(string lakeId, int? detail, int? limit, CancellationToken ct) => throw Off();
     public Task<JsonElement> ShapesInBoxAsync(MapBox box, int zoom, int? limit, CancellationToken ct) => throw Off();
     public Task<JsonElement> LakeBarriersAsync(string lakeId, CancellationToken ct) => throw Off();
     public Task<JsonElement> BarriersInBoxAsync(MapBox box, int? limit, CancellationToken ct) => throw Off();

@@ -40,11 +40,13 @@ public class MySqlEngineTests
         var barriers = await store.BarriersInBoxAsync(box, 5, default);
         var lakeBarriers = await store.LakeBarriersAsync(TestLake, default);
         var lakeShapes = await store.LakeShapesAsync(TestLake, 100, default);
+        var lakeDepth = await store.LakeDepthAsync(TestLake, 3000, 300, default);
 
         await Assert.That(shapes.GetProperty("type").GetString()).IsEqualTo("FeatureCollection");
         await Assert.That(barriers.GetProperty("type").GetString()).IsEqualTo("FeatureCollection");
         await Assert.That(lakeBarriers.GetProperty("dams").GetArrayLength()).IsEqualTo(0);
         await Assert.That(lakeShapes).IsNull();
+        await Assert.That(lakeDepth).IsNull();
     }
 
     [Test]

@@ -26,6 +26,11 @@ public sealed class MySqlEnvmapStore : IEnvmapStore
         _guard.ReadAsync("lake shapes", async t => ParseOrNull(await ScalarAsync(
             "SELECT fn_lake_shape_geojson(@lake, @detail)", t, ("@lake", lakeId), ("@detail", detail))), ct);
 
+    public Task<JsonElement?> LakeDepthAsync(string lakeId, int? detail, int? limit, CancellationToken ct) =>
+        _guard.ReadAsync("lake depth", async t => ParseOrNull(await ScalarAsync(
+            "SELECT fn_lake_depth_geojson(@lake, @detail, @limit)", t, ("@lake", lakeId), ("@detail", detail),
+            ("@limit", limit))), ct);
+
     public Task<JsonElement> ShapesInBoxAsync(MapBox box, int zoom, int? limit, CancellationToken ct) =>
         _guard.ReadAsync("shapes box", async t => Parse(await ScalarAsync(
             "SELECT fn_shapes_bbox_geojson(@w, @s, @e, @n, @zoom, @limit)", t,
