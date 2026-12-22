@@ -11,6 +11,7 @@ All JSON answers use the platform envelope `{ data, error, meta }`. Errors: 400 
 | Method | Path (under `/api/v1/envmap`) | Database object | Notes |
 |--------|------|------|------|
 | GET | `/lake/{lakeId}/shapes[?detail=N]` | `fn_lake_shape_geojson` | GeoJSON FeatureCollection; `features: []` when none. `detail` ≈ vertices to keep |
+| GET | `/lake/{lakeId}/depth[?detail=N][&limit]` | `fn_lake_depth_geojson` | depth contours inside the lake outline, shallowest first; `features: []` when none. `detail` = steps across the lake to keep, `limit` 1..2000 (default 600, longest first), `truncated` (always for the Great Lakes, with no features) |
 | GET | `/shapes?west&south&east&north&zoom[&limit]` | `fn_shapes_bbox_geojson` | box ≤ 5°, lat −85..85, zoom 0..22, limit 1..2000 |
 | GET | `/lake/{lakeId}/barriers` | `fn_lake_barriers_json` | `{lakeId, waterfalls:[…], dams:[…]}` |
 | GET | `/barriers?west&south&east&north[&limit]` | `fn_barriers_bbox_geojson` | dams + waterfalls as GeoJSON points |

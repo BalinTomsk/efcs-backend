@@ -4,7 +4,7 @@ The map service on **csnode**. It is the only code that talks to the MySQL `envm
 `envfish-db/mysql/envmap`). Five surfaces, all under `/api/v1/envmap/`:
 
 1. **Map layers of `Resources/wfRiverViewer.aspx`** (read): water-body contours (`Lake_Shape`: river centre lines,
-   lake outlines), dams and waterfalls — per water body and per map box.
+   lake outlines), dams and waterfalls — per water body and per map box; depth contours (`lake_depth`) per water body.
 2. **Attachments of `Editor/LakeMap.aspx`** (CRUD on `lake_map`): list, one item, file bytes, create, update, delete.
    envmap is the master of `lake_map` for this path (envfish-db `script02_Proc.sql`, `sp_lake_map_*`).
 3. **Documents of a water body** (`LakeDocumentController`, envmap-only table `lake_doc`): list, one item, file bytes,

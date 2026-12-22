@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
+- **New: `GET /lake/{lakeId}/depth[?detail=&limit=]`**, the depth contours (isolines) of one water body for the river
+  viewer map, from `fn_lake_depth_geojson` (envfish-db; it must exist on the database before this version runs).
+  GeoJSON FeatureCollection with `source`, `yearFrom`, `yearTo`, `maxDepthM`, `truncated`; each feature has
+  `depthM`, `kind` (`line` / `area`), `year`. Empty `features` when the water body has no outline or no contours.
+
 ## [0.5.0] - 2026-12-09
 
 - **Map zones: new level `region`** (an area of a state / province above its counties, e.g. a Quebec administrative

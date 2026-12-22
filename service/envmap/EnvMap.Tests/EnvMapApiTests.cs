@@ -31,7 +31,25 @@ public class EnvMapApiTests
     }
 
     [Test]
+    public async Task LakeDepth_PassesDetailAndLimit_AndALakeWithoutAnOutlineIsAnEmptyCollection()
+    {
+        var store = new FakeStore();
+        await using WebApplicationFactory<Program> factory = Factory(store);
+
+        JsonElement body = await factory.CreateClient()
+            .GetFromJsonAsync<JsonElement>($"/api/v1/envmap/lake/{Lake.ToUpperInvariant()}/depth?detail=3000&limit=300");
+
+        await Assert.That(store.LastDepth).IsEqualTo((Lake, (int?)3000, (int?)300));
+        JsonElement data = body.GetProperty("data");
+        await Assert.That(data.GetProperty("type").GetString()).IsEqualTo("FeatureCollection");
+        await Assert.That(data.GetProperty("features").GetArrayLength()).IsEqualTo(0);
+    }
+
+    [Test]
     [Arguments("/api/v1/envmap/lake/not-a-guid/shapes")]
+    [Arguments("/api/v1/envmap/lake/not-a-guid/depth")]
+    [Arguments("/api/v1/envmap/lake/" + Lake + "/depth?detail=0")]
+    [Arguments("/api/v1/envmap/lake/" + Lake + "/depth?limit=2001")]
     [Arguments("/api/v1/envmap/lake/00000000-0000-0000-0000-000000000000/barriers")]
     [Arguments("/api/v1/envmap/lake/" + Lake + "/shapes?detail=0")]
     [Arguments("/api/v1/envmap/shapes?west=-80&south=43&east=-79&north=44")]
@@ -328,6 +346,15 @@ public class EnvMapApiTests
             {
                 throw new EnvmapStoreUnavailableException("down");
             }
+        }
+
+        public (string, int?, int?) LastDepth { get; private set; }
+
+        public Task<JsonElement?> LakeDepthAsync(string lakeId, int? detail, int? limit, CancellationToken ct)
+        {
+            Calls++;
+            LastDepth = (lakeId, detail, limit);
+            return Task.FromResult<JsonElement?>(null);
         }
 
         public Task<JsonElement?> LakeShapesAsync(string lakeId, int? detail, CancellationToken ct)
