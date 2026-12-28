@@ -21,7 +21,8 @@ self-contained linux-x64 on `debian:trixie-slim`, uid 10001) with news_idx's Rab
   (`src/service_status.cpp`). Change it in all of them at once, or add a field as optional.
 - **Only adminservice declares the queue** (`x-message-ttl` 10 min, `x-max-length` 10 000). Publishers never declare:
   a declare with different arguments fails with 406 PRECONDITION_FAILED.
-- **No database access except `dbo.sp_service_status_report`.** Before any database change read
+- **Database access:** `dbo.sp_service_status_report`, `dbo.sp_database_size_report` and size-only catalogue reads
+  (`sys.database_files`, `information_schema.tables`). Before any database change read
   `c:\envoinx\fishfind\envfish-db\CLAUDE.md`.
 - **Nothing is re-published.** A message that fails to store is dropped; the next heartbeat (one minute later) carries
   the same state. Do not add a retry queue.

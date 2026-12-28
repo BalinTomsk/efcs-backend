@@ -11,6 +11,8 @@ namespace AdminService.Configuration;
 ///   without it the service starts but stores nothing (and says so).</description></item>
 ///   <item><term><c>RABBITMQ_MANAGEMENT_URL</c> + <c>_USERNAME</c> + <c>_PASSWORD</c></term><description>the
 ///   consumer runs; any of them unset → no consumer (only the own heartbeat is written).</description></item>
+///   <item><term><c>MYSQL_NEWS_URL</c>, <c>MYSQL_URL</c> (envdata), <c>MYSQL_ENVMAP_URL</c> (+ <c>_USERNAME</c>,
+///   <c>_PASSWORD</c>)</term><description>MySQL databases to measure once a day; unset = not measured.</description></item>
 ///   <item><term><c>STATUS_MACHINE</c></term><description>host name for adminservice's own row.</description></item>
 /// </list>
 /// </summary>
@@ -34,6 +36,7 @@ public static class ServiceRegistration
         services.AddSingleton<ISqlConnectionFactory>(new SqlConnectionFactory(connectionString));
         services.AddSingleton<IServiceStatusRepository, SqlServiceStatusRepository>();
         services.AddHostedService<SelfStatusReporter>();
+        AddDatabaseSizes(services, configuration);
 
         string? rabbitUrl = NullIfBlank(configuration["RABBITMQ_MANAGEMENT_URL"]);
         string? rabbitUser = NullIfBlank(configuration["RABBITMQ_USERNAME"]);
@@ -47,6 +50,28 @@ public static class ServiceRegistration
         }
 
         return new Wiring(true, useConsumer);
+    }
+
+    /// <summary>Production SQL Server always; each MySQL database only when its URL is set.</summary>
+    private static void AddDatabaseSizes(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<IDatabaseSizeRepository, SqlDatabaseSizeRepository>();
+        services.AddSingleton<IDatabaseSizeSource, SqlDatabaseSizeSource>();
+        foreach ((string key, string database, string machine) in new[]
+                 {
+                     ("MYSQL_NEWS", "news", "Winhost"),
+                     ("MYSQL", "envdata", "debian-mysql"),
+                     ("MYSQL_ENVMAP", "envmap", "debian-mysql"),
+                 })
+        {
+            string? url = NullIfBlank(configuration[key + "_URL"]);
+            if (url is not null)
+            {
+                string connectionString = MySqlUrl.Build(url, configuration[key + "_USERNAME"], configuration[key + "_PASSWORD"]);
+                services.AddSingleton<IDatabaseSizeSource>(new MySqlDatabaseSizeSource(database, machine, connectionString));
+            }
+        }
+        services.AddHostedService<DatabaseSizeReporter>();
     }
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
