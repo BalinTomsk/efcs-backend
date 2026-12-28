@@ -5,6 +5,11 @@ and say **why**, not only what. The specification describes the current state; t
 
 ## [Unreleased]
 
+### Added
+- **Database sizes (0.3.0).** At start and once a day: production SQL Server, and news / envdata / envmap when their
+  `MYSQL_URL` (envdata) / `MYSQL_NEWS_URL` / `MYSQL_ENVMAP_URL` is set, stored through `dbo.sp_database_size_report` for the stats page. CTRL databases are reported by
+  `tools/Report-CtrlDatabaseSizes.ps1`. Needs the envfish-db objects first.
+
 ## [0.2.0] — 2026-11-19 (LIVE on csnode 2026-11-20)
 
 ### Added

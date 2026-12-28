@@ -89,6 +89,14 @@ Publishers read `RABBITMQ_MANAGEMENT_URL` / `_USERNAME` / `_PASSWORD`, `STATUS_M
 `STATUS_INTERVAL_SECONDS` (cproxy: `CPROXY_RABBITMQ_*`, `CPROXY_STATUS_MACHINE`, `CPROXY_STATUS_INTERVAL_SECONDS`,
 `CPROXY_STATUS_ENABLED`).
 
+## Database sizes
+
+At start and then every 24 h `DatabaseSizeReporter` measures each configured database and calls
+`dbo.sp_database_size_report(databaseName, machineName, sizeBytes, measuredUtc)`. SQL Server (`DB_URL`) = data plus log
+files. MySQL (`MYSQL_NEWS_URL`, `MYSQL_URL` = envdata, `MYSQL_ENVMAP_URL`) = data plus indexes of the connected database.
+A source that fails keeps its last stored size and date. CTRL databases and Qdrant are reported by
+`tools/Report-CtrlDatabaseSizes.ps1`, run on CTRL once a day.
+
 ## Surfaces
 
 - `8080`: `GET /health` → `{status, version, uptime}` (Docker HEALTHCHECK). Nothing else.
