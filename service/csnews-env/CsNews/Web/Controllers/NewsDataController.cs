@@ -23,6 +23,8 @@ public sealed class NewsDataController : ControllerBase
     internal const int MaxListLimit = 100;
     internal const int MaxRefLimit = 100;
     internal const int MaxTaggedLimit = 5000;
+    internal const int MaxRecentDays = 7;
+    internal const int MaxRecentLimit = 500;
     internal const int MaxQueryLength = 256;
     internal const int MaxFishIds = 20;
 
@@ -131,6 +133,28 @@ public sealed class NewsDataController : ControllerBase
     {
         Record("news tagged");
         return ApiResponse<IReadOnlyList<TaggedNews>>.Ok(await _store.TaggedAsync(Limit(limit, MaxTaggedLimit), ct));
+    }
+
+    /// <summary>
+    /// <c>GET /recent?days=3&amp;limit=200&amp;before=</c>: published stories created in the last <c>days</c> that name a
+    /// water body or a species, newest first (docapi's push sweep). A capped page carries <c>nextBefore</c>: ask again
+    /// with <c>before</c> until it is null. Re-read the whole window on every sweep instead of keeping a cursor between
+    /// sweeps: a draft published late keeps its first created time, so it appears behind newer stories.
+    /// </summary>
+    [HttpGet("recent")]
+    public async Task<ApiResponse<RecentNewsPage>> Recent([FromQuery] int days = 3, [FromQuery] int limit = 200,
+        [FromQuery] long? before = null, CancellationToken ct = default)
+    {
+        Record("news recent");
+        if (days is < 1 or > MaxRecentDays)
+        {
+            throw new NewsRequestException($"days must be 1..{MaxRecentDays}");
+        }
+        if (before < 1)
+        {
+            throw new NewsRequestException("before must be a nextBefore value of an earlier page");
+        }
+        return ApiResponse<RecentNewsPage>.Ok(await _store.RecentAsync(days, Limit(limit, MaxRecentLimit), before, ct));
     }
 
     /// <summary><c>POST /doc</c>: create one published article (<c>sp_news_doc_insert</c>) → 201 <c>{newsId}</c>.</summary>

@@ -45,6 +45,18 @@ public sealed record NewsSearchPage(IReadOnlyList<NewsSearchItem> Items, int Tot
 /// <summary>A published story tagged with a water body (the news half of docapi's <c>/news/near</c>).</summary>
 public sealed record TaggedNews(string NewsId, string? Title, string? Source, string? Stamp, string? Country, string LakeId);
 
+/// <summary>One recently created story, as docapi's push sweep needs it: whom to tell and what to show.</summary>
+/// <param name="Created">When the row was created, UTC, <c>yyyy-MM-ddTHH:mm:ss.fffZ</c>. Not the article's own date
+/// (<c>stamp</c> elsewhere in this API), which an editor may set to any day.</param>
+/// <param name="LakeId">The water body it names, or null.</param>
+/// <param name="FishIds">The species it names, distinct, 0..3. Never empty when <c>LakeId</c> is null.</param>
+public sealed record RecentNews(string NewsId, string? Title, string? Source, string? Country, string Created,
+    string? LakeId, IReadOnlyList<string> FishIds);
+
+/// <summary>One page of <c>/recent</c>, newest first.</summary>
+/// <param name="NextBefore">Pass as <c>before</c> to read the next (older) page; null = the window is complete.</param>
+public sealed record RecentNewsPage(IReadOnlyList<RecentNews> Items, int Days, int Limit, long? NextBefore);
+
 /// <summary>The home-page document set: lead articles then right-column items, in display order.</summary>
 public sealed record NewsDefaultPage(IReadOnlyList<JsonElement> Items);
 

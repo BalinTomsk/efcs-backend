@@ -11,7 +11,7 @@ The FishFind news service on csnode (C# / .NET 10), named `news_search` until 0.
 | Method | Path | Port | Who calls it |
 |--------|------|------|--------------|
 | GET | `/api/v1/newssearch/sources`, `/api/v1/newssearch/{source}?q=…` | 8080 | cproxy (public) |
-| GET | `/api/v1/csnews/doc/{id}`, `/export/{id}`, `/list`, `/default`, `/photo/{id}`, `/search`, `/lake/{id}`, `/fish/{id}`, `/tagged`, `/ping` | 8080 | docapi (VPC) |
+| GET | `/api/v1/csnews/doc/{id}`, `/export/{id}`, `/list`, `/default`, `/photo/{id}`, `/search`, `/lake/{id}`, `/fish/{id}`, `/tagged`, `/recent`, `/ping` | 8080 | docapi (VPC) |
 | POST/PUT | `/api/v1/csnews/doc[/{id}]`, `/admin/draft`, `/admin/publish`, `/admin/{id}/photo/{index}` | 8080 | docapi (VPC) |
 | GET | `/health` | 8080 | probes |
 | GET | `/health/live`, `/health/ready`, `/metrics` | 8081 (never publish) | Docker, Prometheus |

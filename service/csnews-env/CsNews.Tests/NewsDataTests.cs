@@ -54,6 +54,14 @@ public class NewsDataTests
     [Arguments("/api/v1/csnews/list?order=random")]
     [Arguments("/api/v1/csnews/search?q=")]
     [Arguments("/api/v1/csnews/tagged?limit=5001")]
+    [Arguments("/api/v1/csnews/recent?days=0")]
+    [Arguments("/api/v1/csnews/recent?days=8")]
+    [Arguments("/api/v1/csnews/recent?days=three")]
+    [Arguments("/api/v1/csnews/recent?limit=0")]
+    [Arguments("/api/v1/csnews/recent?limit=501")]
+    [Arguments("/api/v1/csnews/recent?before=0")]
+    [Arguments("/api/v1/csnews/recent?before=-5")]
+    [Arguments("/api/v1/csnews/recent?before=2026-12-29")]
     public async Task BadInput_Is400_AndNeverReachesTheStore(string url)
     {
         var store = new FakeStore();
@@ -91,6 +99,45 @@ public class NewsDataTests
         await Assert.That(store.LastSearch!.Query).IsEqualTo("walleye");
         await Assert.That(store.LastSearch.FishIds).IsEquivalentTo(new[] { "f1", "f2" });
         await Assert.That(store.LastSearch.Country).IsNull();
+    }
+
+    [Test]
+    public async Task Recent_Defaults_AndTheShapeDocapiBinds()
+    {
+        var store = new FakeStore
+        {
+            Recent = new RecentNewsPage([new RecentNews("n1", "Pike", "Bugle", "CA", "2026-12-29T17:04:05.678Z", null, ["f1", "f2"])],
+                3, 200, 41),
+        };
+        await using WebApplicationFactory<Program> factory = Factory(store);
+
+        JsonElement data = (await factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/v1/csnews/recent")).GetProperty("data");
+
+        await Assert.That(store.LastRecent).IsEqualTo((3, 200, (long?)null));
+        await Assert.That(data.GetProperty("nextBefore").GetInt64()).IsEqualTo(41);
+        await Assert.That(data.GetProperty("days").GetInt32()).IsEqualTo(3);
+        JsonElement item = data.GetProperty("items")[0];
+        // The exact field list: no photo, no paragraph may slip in.
+        await Assert.That(string.Join(",", item.EnumerateObject().Select(p => p.Name)))
+            .IsEqualTo("newsId,title,source,country,created,lakeId,fishIds");
+        await Assert.That(item.GetProperty("created").GetString()).IsEqualTo("2026-12-29T17:04:05.678Z");
+        await Assert.That(item.GetProperty("lakeId").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(item.GetProperty("fishIds").GetArrayLength()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Recent_PassesTheWindow_AndNothingNewIsAnEmpty200()
+    {
+        var store = new FakeStore();
+        await using WebApplicationFactory<Program> factory = Factory(store);
+
+        HttpResponseMessage r = await factory.CreateClient().GetAsync("/api/v1/csnews/recent?days=7&limit=500&before=99");
+        JsonElement data = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+
+        await Assert.That(r.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(store.LastRecent).IsEqualTo((7, 500, (long?)99));
+        await Assert.That(data.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+        await Assert.That(data.GetProperty("nextBefore").ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 
     [Test]
@@ -171,10 +218,12 @@ public class NewsDataTests
         HttpClient client = factory.CreateClient();
 
         HttpResponseMessage list = await client.GetAsync("/api/v1/csnews/list");
+        HttpResponseMessage recent = await client.GetAsync("/api/v1/csnews/recent");
         HttpResponseMessage ping = await client.GetAsync("/api/v1/csnews/ping");
 
         await Assert.That(list.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
         await Assert.That(list.Headers.Contains("Retry-After")).IsTrue();
+        await Assert.That(recent.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
         await Assert.That(ping.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
     }
 
@@ -221,6 +270,8 @@ public class NewsDataTests
         public NewsSearchQuery? LastSearch;
         public NewsWrite? LastWrite;
         public (string, int, int, string?, string?)? LastPhoto;
+        public RecentNewsPage? Recent;
+        public (int, int, long?)? LastRecent;
 
         private void Hit()
         {
@@ -254,6 +305,13 @@ public class NewsDataTests
         public Task<NewsLakePage> LakeAsync(string lakeId, int limit, CancellationToken ct) { Hit(); return Task.FromResult(new NewsLakePage(lakeId, limit, [])); }
         public Task<NewsFishPage> FishAsync(string fishId, int limit, CancellationToken ct) { Hit(); return Task.FromResult(new NewsFishPage(fishId, limit, [])); }
         public Task<IReadOnlyList<TaggedNews>> TaggedAsync(int limit, CancellationToken ct) { Hit(); return Task.FromResult<IReadOnlyList<TaggedNews>>([]); }
+
+        public Task<RecentNewsPage> RecentAsync(int days, int limit, long? before, CancellationToken ct)
+        {
+            Hit();
+            LastRecent = (days, limit, before);
+            return Task.FromResult(Recent ?? new RecentNewsPage([], days, limit, null));
+        }
 
         public Task<string> InsertAsync(NewsWrite write, CancellationToken ct) { Hit(); LastWrite = write; return Task.FromResult("new-id"); }
         public Task<bool> UpdateAsync(string id, NewsWrite write, CancellationToken ct) { Hit(); LastWrite = write; return Task.FromResult(UpdateFound); }
