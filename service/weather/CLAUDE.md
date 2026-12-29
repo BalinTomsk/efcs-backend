@@ -213,6 +213,6 @@ bug, then a PASSING one to verify the fix). That file does not auto-load here, s
 This service's database is the MySQL **`envdata`** schema in `envfish-db/mysql/envdata` (tests in its
 `UNIT_TESTS`; CLAUDE.md section "MySQL envdata").
 
-Objects used (all envdata): `sp_station_weather_due`, `v_station_weather_due` (read), `sp_weather_save`,
+Objects used (all envdata): `sp_station_weather_claim` (forecast runs), `sp_station_weather_due` (other runs), `v_station_weather_due` (read), `sp_weather_save`,
 `v_weather_gov_station`, `sp_weather_gov_station_save`, `sp_provider_coverage_save`, `sp_job_run_record`,
 `sp_clean_old_weather_data`. The account (`weather`) has EXECUTE on `envdata` only.

@@ -5,8 +5,9 @@ using WeatherService.Domain;
 namespace WeatherService.Data;
 
 /// <summary>
-/// Loads the weather stations that should be processed, from envdata (<c>sp_station_weather_due</c>, a random sample
-/// of <c>v_station_weather_due</c>; port of MSSQL <c>vwWeatherForecastToDay</c>).
+/// Loads the weather stations that should be processed, from envdata: a forecast run claims the stations with the
+/// oldest forecast (<c>sp_station_weather_claim</c>), any other run takes a random sample
+/// (<c>sp_station_weather_due</c>). Both read <c>v_station_weather_due</c> (port of MSSQL <c>vwWeatherForecastToDay</c>).
 ///
 /// <para><strong>This class holds no station cap of its own.</strong> The caller
 /// (<c>StationWorker</c>) passes the limit, which is the provider's remaining daily budget
@@ -19,6 +20,10 @@ public class WeatherStationRepository
 {
     private const string FindSupportedStationsSql = """
         CALL sp_station_weather_due(@country, @limit)
+        """;
+
+    private const string ClaimStationsForForecastSql = """
+        CALL sp_station_weather_claim(@country, @provider, @limit)
         """;
 
     private const string CountSupportedStationsSql = """
@@ -38,8 +43,21 @@ public class WeatherStationRepository
     /// Stations for one country, capped at <paramref name="limit"/> — supplied by the caller from the
     /// provider's remaining daily budget.
     /// </summary>
-    public virtual async Task<IReadOnlyList<StationRef>> FindSupportedStationsAsync(
-        string country, int limit, CancellationToken ct = default)
+    public virtual Task<IReadOnlyList<StationRef>> FindSupportedStationsAsync(
+        string country, int limit, CancellationToken ct = default) =>
+        LoadStationsAsync(FindSupportedStationsSql, country, provider: null, limit, ct);
+
+    /// <summary>
+    /// Stations for one forecast run, the oldest forecast first, recorded as taken by <paramref name="provider"/>. Runs
+    /// that start at the same time (Java and C#, several providers) therefore take different stations. Only for a
+    /// provider that delivers a forecast, and never for a single-station request.
+    /// </summary>
+    public virtual Task<IReadOnlyList<StationRef>> ClaimStationsForForecastAsync(
+        string country, string provider, int limit, CancellationToken ct = default) =>
+        LoadStationsAsync(ClaimStationsForForecastSql, country, provider, limit, ct);
+
+    private async Task<IReadOnlyList<StationRef>> LoadStationsAsync(
+        string sql, string country, string? provider, int limit, CancellationToken ct)
     {
         if (limit <= 0)
         {
@@ -51,9 +69,13 @@ public class WeatherStationRepository
         await using var connection = await _connectionFactory.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandType = CommandType.Text;
-        command.CommandText = FindSupportedStationsSql;
+        command.CommandText = sql;
         command.Parameters.Add("@limit", MySqlDbType.Int32).Value = limit;
         command.Parameters.Add("@country", MySqlDbType.VarChar, 2).Value = country;
+        if (provider is not null)
+        {
+            command.Parameters.Add("@provider", MySqlDbType.VarChar, 32).Value = provider;
+        }
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         int mliOrdinal = reader.GetOrdinal("mli");
