@@ -4,6 +4,18 @@ All notable changes to `csnews-env` (named `news_search` up to 0.5.0). Say **why
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-29 (not deployed)
+
+### Added
+- **`GET /api/v1/csnews/recent?days=3&limit=200&before=`**: published stories created in the last days that name a
+  water body or a species, narrow columns only. docapi's news push sweep (envfish-droid P2-16) needs it: docapi knows
+  who follows what, only csnews-env can read the news. Nothing calls it yet. No database change.
+  - The window is on `stamp` (row created), not `news_stamp`: an editor may give an article any date. `created` is
+    UTC; the column is in the MySQL server's own zone, so the server converts it.
+  - Newest first by the row's `id`. A capped page returns `nextBefore`, so the cap is never silent.
+  - A sweep must re-read the whole window, not keep a cursor between sweeps: a draft published late keeps its first
+    created time and appears behind newer stories.
+
 ## [0.6.0] — 2026-11-23 (LIVE on csnode 2026-11-25 04:27 UTC; MySQL news keys enc:v1 on the volume)
 
 ### Changed

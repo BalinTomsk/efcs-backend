@@ -41,6 +41,12 @@ public interface INewsStore
     /// <summary>The newest published stories that carry a water body, newest first.</summary>
     Task<IReadOnlyList<TaggedNews>> TaggedAsync(int limit, CancellationToken ct);
 
+    /// <summary>
+    /// Published stories created in the last <paramref name="days"/> days that name a water body or a species,
+    /// newest first; <paramref name="before"/> continues a page that hit <paramref name="limit"/>.
+    /// </summary>
+    Task<RecentNewsPage> RecentAsync(int days, int limit, long? before, CancellationToken ct);
+
     /// <summary><c>sp_news_doc_insert</c>: one new published article; returns its id.</summary>
     Task<string> InsertAsync(NewsWrite write, CancellationToken ct);
 
@@ -99,6 +105,7 @@ public sealed class UnconfiguredNewsStore : INewsStore
     public Task<NewsLakePage> LakeAsync(string lakeId, int limit, CancellationToken ct) => throw Off();
     public Task<NewsFishPage> FishAsync(string fishId, int limit, CancellationToken ct) => throw Off();
     public Task<IReadOnlyList<TaggedNews>> TaggedAsync(int limit, CancellationToken ct) => throw Off();
+    public Task<RecentNewsPage> RecentAsync(int days, int limit, long? before, CancellationToken ct) => throw Off();
     public Task<string> InsertAsync(NewsWrite write, CancellationToken ct) => throw Off();
     public Task<bool> UpdateAsync(string id, NewsWrite write, CancellationToken ct) => throw Off();
     public Task<string> CreateDraftAsync(CancellationToken ct) => throw Off();

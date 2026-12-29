@@ -118,6 +118,26 @@ public sealed class MySqlNewsStore : INewsStore
          LIMIT @p0
         """;
 
+    /// <summary>
+    /// <c>/recent</c>. <c>stamp</c> (row created, never written by a procedure) is a DATETIME in the SERVER's time zone,
+    /// so both the window and the output go through UNIX_TIMESTAMP/FROM_UNIXTIME, which undo that zone, clock changes
+    /// included; comparing it with a UTC value from here would be hours off. Ordered and paged by <c>id</c>
+    /// (AUTO_INCREMENT, unique): equal times cannot tie, and a row inserted between two pages cannot shift them.
+    /// Reads the published rows through <c>idx_news_publish</c>, the same work as <see cref="TaggedSql"/>.
+    /// </summary>
+    internal const string RecentSql = """
+        SELECT id, news_id, news_title AS title, news_source AS source, country,
+               FLOOR(UNIX_TIMESTAMP(stamp) * 1000) AS created_ms,
+               lake_id, fish1_id, fish2_id, fish3_id
+          FROM news
+         WHERE news_publish = 1
+           AND stamp >= FROM_UNIXTIME(UNIX_TIMESTAMP() - @p0 * 86400)
+           AND id < @p1
+           AND (lake_id <> '' OR fish1_id <> '' OR fish2_id <> '' OR fish3_id <> '')
+         ORDER BY id DESC
+         LIMIT @p2
+        """;
+
     internal const string InsertSql = "CALL sp_news_doc_insert(" + Params24 + ")";
     internal const string UpdateSql = "CALL sp_news_doc_update(" + Params19 + ")";
     internal const string DraftCreateSql = "CALL sp_news_admin_draft_create(@new_id); SELECT @new_id";
@@ -268,6 +288,36 @@ public sealed class MySqlNewsStore : INewsStore
                     Str(reader, "stamp"), Str(reader, "country"), Str(reader, "lake_id")!));
             }
             return items;
+        }, ct);
+
+    public Task<RecentNewsPage> RecentAsync(int days, int limit, long? before, CancellationToken ct) =>
+        _guard.ReadAsync("recent", async t =>
+        {
+            await using MySqlConnection connection = await OpenAsync(t).ConfigureAwait(false);
+            // One row more than asked: its presence, not a full page, is what proves there is a next page.
+            await using MySqlCommand command = Command(connection, RecentSql, days, before ?? long.MaxValue, limit + 1);
+            await using MySqlDataReader reader = await command.ExecuteReaderAsync(t).ConfigureAwait(false);
+            var items = new List<RecentNews>();
+            long lastId = 0;
+            while (await reader.ReadAsync(t).ConfigureAwait(false))
+            {
+                if (items.Count == limit)
+                {
+                    return new RecentNewsPage(items, days, limit, lastId);
+                }
+                lastId = Convert.ToInt64(reader["id"], CultureInfo.InvariantCulture);
+                string? lakeId = Str(reader, "lake_id");
+                items.Add(new RecentNews(
+                    Str(reader, "news_id")!,
+                    Str(reader, "title"),
+                    Str(reader, "source"),
+                    Str(reader, "country"),
+                    DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(reader["created_ms"], CultureInfo.InvariantCulture))
+                        .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
+                    string.IsNullOrWhiteSpace(lakeId) ? null : lakeId,
+                    DistinctIds(Str(reader, "fish1_id"), Str(reader, "fish2_id"), Str(reader, "fish3_id"))));
+            }
+            return new RecentNewsPage(items, days, limit, null);
         }, ct);
 
     public Task<string> InsertAsync(NewsWrite write, CancellationToken ct) =>
