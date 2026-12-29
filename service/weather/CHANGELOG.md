@@ -4,6 +4,22 @@ All notable changes for this service must be recorded in this file.
 
 ## [Unreleased]
 
+## [11.2.0] - 2026-12-28 (LIVE on csnode 2026-12-28)
+
+Needs `sp_station_weather_claim` in envdata (envfish-db `mysql/envdata`): apply that first, or every forecast cycle fails.
+
+### Fixed
+- **US stations with fish and no current forecast.** Each run took its stations at random, so the daily runs (Java and C#
+  Weather.gov, Visual Crossing) overlapped and some stations waited over a week. A run of a provider that delivers a
+  forecast (`weather-gov`, `open`, `visual-crossing`) now claims its stations with `sp_station_weather_claim`: the oldest
+  forecast first, and different stations for each run. Google Weather, Wunderground and Weather Canada return current
+  conditions and keep the random sample (`sp_station_weather_due`), and so does a single-station request.
+  New `WeatherStationRepository.ClaimStationsForForecastAsync`. The same change is in the Java twin.
+
+### Tests
+- `StationWorkerTests`: a forecast run claims, a single-station request does not, and only the three forecast providers do.
+  `WeatherEngineTests` runs the claim on a real MySQL. 151 tests.
+
 ## [11.1.0] - 2026-11-30 (LIVE on csnode 2026-11-30)
 
 FishFind rule: every station has a forecast for today and the 7 days after it, and a month of weather history.

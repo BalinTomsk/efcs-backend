@@ -133,6 +133,11 @@ public class WeatherEngineTests
             var due = await stations.FindSupportedStationsAsync("CA", 100000);
             await Assert.That(due.Any(s => s.Mli == Mli)).IsTrue();
 
+            var claimed = await stations.ClaimStationsForForecastAsync("CA", "open", 100000);
+            await Assert.That(claimed.Any(s => s.Mli == Mli && s.State == "ON" && s.Latitude == 45)).IsTrue();
+            await Assert.That(await ScalarAsync<string>(
+                $"SELECT provider FROM weather_claim WHERE station_id = {Sid}")).IsEqualTo("open");
+
             await Assert.That(await nws.FindAsync(Mli)).IsNull();
             await nws.SaveAsync(Mli, 45, -79, null);
             await Assert.That((await nws.FindAsync(Mli))!.Value.StationId).IsNull();

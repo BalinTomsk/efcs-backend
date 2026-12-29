@@ -35,15 +35,15 @@ public class StationWorker : BackgroundService
 
     private static readonly WorkerDefinition WeatherGovUs = new(
         "weather-gov", "Weather.gov", "US",
-        new StationRef("KNYC", 40.7128, -74.0060, "NY"));
+        new StationRef("KNYC", 40.7128, -74.0060, "NY"), DeliversForecast: true);
 
     private static readonly WorkerDefinition OpenMeteoCa = new(
         "open", "Open-Meteo", "CA",
-        new StationRef("STARTUP-OPEN-CA", 43.6532, -79.3832, "ON"));
+        new StationRef("STARTUP-OPEN-CA", 43.6532, -79.3832, "ON"), DeliversForecast: true);
 
     private static readonly WorkerDefinition VisualCrossingUs = new(
         "visual-crossing", "Visual Crossing", "US",
-        new StationRef("STARTUP-VISUAL-US", 48.3060, -120.6543, "WA"));
+        new StationRef("STARTUP-VISUAL-US", 48.3060, -120.6543, "WA"), DeliversForecast: true);
 
     private static readonly WorkerDefinition GoogleWeatherUs = new(
         "google-weather", "Google Weather", "US",
@@ -64,6 +64,10 @@ public class StationWorker : BackgroundService
     /// <see cref="Reporting.CycleReportRecorder"/>'s capacity so it always covers a full week no matter
     /// how many providers exist, without needing to be hand-updated every time one is added or removed.</summary>
     internal static readonly int WorkerCount = Workers.Length;
+
+    /// <summary>Provider keys whose runs claim their stations (<see cref="WorkerDefinition.DeliversForecast"/>).</summary>
+    internal static IEnumerable<string> ForecastProviders =>
+        Workers.Where(worker => worker.DeliversForecast).Select(worker => worker.Provider);
 
     private readonly WeatherStationRepository _stationRepository;
     private readonly StationProcessorOpen _stationProcessorOpen;
@@ -238,9 +242,14 @@ public class StationWorker : BackgroundService
             worker.ReportName, country, totalSupportedStations, budget.DailyLimit, budget.UsedToday,
             requestedStations, budget.Remaining, budget.Persisted);
 
-        IReadOnlyList<StationRef> stations = stationLimit > 0
-            ? await _stationRepository.FindSupportedStationsAsync(country, stationLimit, ct).ConfigureAwait(false)
-            : [];
+        // A forecast run claims the stations that waited longest, so the runs share one list. A single-station
+        // request loads a page only to find its station: it must not claim that page.
+        IReadOnlyList<StationRef> stations = stationLimit <= 0
+            ? []
+            : wholeCountry && worker.DeliversForecast
+                ? await _stationRepository
+                    .ClaimStationsForForecastAsync(country, worker.Provider, stationLimit, ct).ConfigureAwait(false)
+                : await _stationRepository.FindSupportedStationsAsync(country, stationLimit, ct).ConfigureAwait(false);
 
         _log.LogInformation(
             "Loaded supported stations. provider={Provider} country={Country} count={Count} requestedStation={Station}",
@@ -642,7 +651,11 @@ public class StationWorker : BackgroundService
         string? LastProcessedStation,
         string? LastFailedStation);
 
-    /// <summary>One provider/country pairing: which processor runs, for whom, and its smoke-test station.</summary>
+    /// <summary>
+    /// One provider/country pairing: which processor runs, for whom, and its smoke-test station.
+    /// <paramref name="DeliversForecast"/> = its payload becomes <c>weather_day</c> rows; the others return current
+    /// conditions only, so they must not claim a station's forecast turn.
+    /// </summary>
     private sealed record WorkerDefinition(
-        string Provider, string ReportName, string Country, StationRef StartupStation);
+        string Provider, string ReportName, string Country, StationRef StartupStation, bool DeliversForecast = false);
 }

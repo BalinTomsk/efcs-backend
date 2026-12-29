@@ -111,6 +111,38 @@ public class StationWorkerTests
     }
 
     [Test]
+    public async Task ForecastRun_ClaimsItsStations_SoOtherRunsTakeDifferentOnes()
+    {
+        var harness = new Harness { Stations = ThreeStations };
+
+        await harness.Worker.RunOnceAsync(null);
+
+        await Assert.That(harness.Claims).IsEquivalentTo(new[] { ("US", "weather-gov", harness.Options.DailyLimit.WeatherGov) });
+        await Assert.That(harness.RandomPicks).IsZero();
+    }
+
+    [Test]
+    public async Task SingleStationRequest_ClaimsNothing()
+    {
+        // It loads a whole page to find one station. Claiming that page would hide those stations from the real runs.
+        var harness = new Harness { Stations = ThreeStations };
+
+        await harness.Worker.RunOnceAsync("MLI-2");
+
+        await Assert.That(harness.Claims).IsEmpty();
+        await Assert.That(harness.RandomPicks).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task OnlyProvidersThatDeliverAForecast_Claim()
+    {
+        // Google Weather, Wunderground and Weather Canada return current conditions, so a claim by them would take a
+        // station's turn and leave it without a forecast.
+        await Assert.That(StationWorker.ForecastProviders)
+            .IsEquivalentTo(new[] { "weather-gov", "open", "visual-crossing" });
+    }
+
+    [Test]
     public async Task SingleStationRequest_ProcessesOnlyThatStation()
     {
         var harness = new Harness { Stations = ThreeStations, Outcome = _ => ProcessingOutcome.Processed };
@@ -433,6 +465,10 @@ public class StationWorkerTests
         public int PostProcessingRuns { get; set; }
 
         public int StationsRequested { get; set; }
+
+        public List<(string Country, string Provider, int Limit)> Claims { get; } = [];
+
+        public int RandomPicks { get; set; }
     }
 
     private sealed class RecordingWorker : StationWorker
@@ -480,6 +516,15 @@ public class StationWorkerTests
             string country, int limit, CancellationToken ct = default)
         {
             harness.StationsRequested = limit;
+            harness.RandomPicks++;
+            return Task.FromResult<IReadOnlyList<StationRef>>([.. harness.Stations.Take(limit)]);
+        }
+
+        public override Task<IReadOnlyList<StationRef>> ClaimStationsForForecastAsync(
+            string country, string provider, int limit, CancellationToken ct = default)
+        {
+            harness.StationsRequested = limit;
+            harness.Claims.Add((country, provider, limit));
             return Task.FromResult<IReadOnlyList<StationRef>>([.. harness.Stations.Take(limit)]);
         }
     }

@@ -24,7 +24,8 @@ failure rate past the threshold and suppressing post-processing for a country wh
 fine.
 
 Each cycle reserves its slice of that provider's daily API budget, reads stations from envdata
-(`sp_station_weather_due`), fetches each station's payload, converts it to the canonical envelope where the
+(`sp_station_weather_claim`, the oldest forecast first; a random sample from `sp_station_weather_due` for providers
+without a forecast), fetches each station's payload, converts it to the canonical envelope where the
 provider has a forecast, and saves it with `sp_weather_save` (MySQL `envdata`; pressure stored in mm Hg). A healthy
 cycle is recorded in `job_run` for env_service, which does the fish hand-over to SQL Server.
 
