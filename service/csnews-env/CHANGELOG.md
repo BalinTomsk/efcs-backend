@@ -4,7 +4,7 @@ All notable changes to `csnews-env` (named `news_search` up to 0.5.0). Say **why
 
 ## [Unreleased]
 
-## [0.7.0] — 2026-12-29 (not deployed)
+## [0.7.0] — 2026-12-29 (LIVE on csnode 2026-12-29 23:26 UTC)
 
 ### Added
 - **`GET /api/v1/csnews/recent?days=3&limit=200&before=`**: published stories created in the last days that name a
