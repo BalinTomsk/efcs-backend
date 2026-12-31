@@ -73,7 +73,8 @@ public interface IFishStore
 
     /// <summary>
     /// <c>env.sp_update_probability</c>: rows of <c>fish_location.today</c> changed; -1 = legacy path (nothing written);
-    /// -2 = another run holds the lock.
+    /// -2 = another run holds the lock. The stations of <paramref name="onDayBefore"/> (their own date is still the day
+    /// before the UTC date) get the chance of that day, the others that of the UTC date.
     /// </summary>
-    Task<int> UpdateProbabilityAsync(CancellationToken ct);
+    Task<int> UpdateProbabilityAsync(IReadOnlyList<int> onDayBefore, CancellationToken ct);
 }

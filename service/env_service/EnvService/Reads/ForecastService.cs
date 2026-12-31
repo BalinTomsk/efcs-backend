@@ -58,9 +58,9 @@ public sealed class ForecastService : IDisposable
     }
 
     /// <summary>
-    /// The list carries the stored score, computed for the UTC date. For the stations whose own date is still behind it
-    /// (from 00:00 UTC, the evening in North America) this puts in the chance of their today, the one <c>week[0]</c> of the
-    /// plot has. The stored score itself stays on the UTC date: the website's map reads it.
+    /// The list carries the stored score, which each hand-over computes for the station's own day. For the stations whose
+    /// date is behind the UTC date (from 00:00 UTC, the evening in North America) this puts in the chance of the moment, the
+    /// one <c>week[0]</c> of the plot has, so the list is right even when the stored score is still the UTC date's.
     /// </summary>
     private async Task UseStationsOwnDayAsync(JsonNode doc, Guid fishId, DateTime now, CancellationToken ct)
     {

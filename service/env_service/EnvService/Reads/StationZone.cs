@@ -85,6 +85,13 @@ internal static class StationZone
         return RegionZoneIds.GetValueOrDefault(region);
     }
 
+    /// <summary>The sids, ascending, of the stations whose own date is behind the UTC date at <paramref name="utcNow"/>.</summary>
+    public static IReadOnlyList<int> SidsOnDayBefore(IEnumerable<StationInfo> stations, DateTime utcNow)
+    {
+        DateOnly utcDate = DateOnly.FromDateTime(utcNow);
+        return [.. stations.Where(s => LocalDate(s, utcNow) < utcDate).Select(s => s.Sid).Order()];
+    }
+
     /// <summary>The date at the station at <paramref name="utcNow"/>; the UTC date when its zone is not known.</summary>
     public static DateOnly LocalDate(StationInfo? station, DateTime utcNow)
     {

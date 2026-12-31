@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using EnvService.Configuration;
 using EnvService.Data;
 using EnvService.Jobs;
+using EnvService.Reads;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -77,8 +78,11 @@ internal sealed class FakeFish : IFishStore
         return Task.FromResult(SpeciesResult);
     }
 
-    public Task<int> UpdateProbabilityAsync(CancellationToken ct)
+    public List<int[]> OnDayBefore { get; } = [];
+
+    public Task<int> UpdateProbabilityAsync(IReadOnlyList<int> onDayBefore, CancellationToken ct)
     {
+        OnDayBefore.Add([.. onDayBefore]);
         FishCalls.Add("probability");
         return Task.FromResult(ProbabilityResult);
     }
@@ -113,13 +117,14 @@ public class HandOverJobTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
 
-    private static (HandOverJob Job, FakeEnv Env, FakeFish Fish, JobStatus Status, FakeTimeProvider Clock) Make(int batch = 2)
+    private static (HandOverJob Job, FakeEnv Env, FakeFish Fish, JobStatus Status, FakeTimeProvider Clock) Make(
+        int batch = 2, StationCache? stations = null, DateTimeOffset? at = null)
     {
         var env = new FakeEnv();
         var fish = new FakeFish();
         var status = new JobStatus();
-        var clock = new FakeTimeProvider(Now);
-        var job = new HandOverJob(env, fish, status,
+        var clock = new FakeTimeProvider(at ?? Now);
+        var job = new HandOverJob(env, fish, stations ?? new StationCache(), status,
             Options.Create(new EnvOptions { PushBatchSize = batch, HandOverMaxAgeMinutes = 60 }), clock,
             NullLogger<HandOverJob>.Instance);
         return (job, env, fish, status, clock);
@@ -174,6 +179,82 @@ public class HandOverJobTests
         await Assert.That(fish.FishCalls).IsEquivalentTo(new[] { "species", "probability" });
         await Assert.That(fish.StateBatches).HasCount().EqualTo(1);
         await Assert.That(status.Get(HandOverJob.Name)!.LastResult!).Contains("probability=1234");
+    }
+
+    /// <summary>1 = Ontario, 2 = British Columbia, 3 = a station with no known zone (always the UTC date).</summary>
+    private static StationCache ThreeStations()
+    {
+        StationInfo At(int sid, string? state, double lat, double lon) =>
+            new(sid, "x", "x", "CA", state, lat, lon, 0, 2, "x", null, "", null, null, true, true, null, null);
+        var cache = new StationCache();
+        cache.Load([At(2, "BC", 49.20, -122.91), At(3, null, 49, -100), At(1, "ON", 43.47, -80.51)], Now.UtcDateTime);
+        return cache;
+    }
+
+    [Test]
+    [Arguments("2026-12-30T15:00:00Z", "")]
+    [Arguments("2026-12-31T02:39:00Z", "1 2")] // 21:39 in Ontario, 18:39 in British Columbia, both on December 30
+    [Arguments("2026-12-31T05:30:00Z", "2")]   // past midnight in Ontario only
+    [Arguments("2026-07-01T04:30:00Z", "2")]   // daylight saving: 00:30 and 21:30
+    [Arguments("2026-12-31T08:00:00Z", "")]
+    public async Task Probability_StationsStillOnTheDayBeforeAreNamed(string utc, string expected)
+    {
+        var (job, _, fish, _, _) = Make(stations: ThreeStations(),
+            at: DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture));
+        fish.SpeciesResult = 0;
+
+        await job.RunOnceAsync(force: false, CancellationToken.None);
+
+        await Assert.That(string.Join(' ', fish.OnDayBefore.Single())).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Probability_MovesToTheNewDayAtEachMidnight_WithoutWaitingForACycle()
+    {
+        var (job, _, fish, _, clock) = Make(stations: ThreeStations(), at: new(2026, 12, 30, 23, 55, 0, TimeSpan.Zero));
+        fish.SpeciesResult = 0;
+
+        for (int poll = 0; poll < 110; poll++) // 9 hours of polls, 5 minutes apart
+        {
+            await job.RunOnceAsync(force: false, CancellationToken.None);
+            clock.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        string[] changes = [.. fish.OnDayBefore.Select(sids => string.Join(' ', sids))
+            .Aggregate(new List<string>(), (seen, s) => { if (seen.Count == 0 || seen[^1] != s) seen.Add(s); return seen; })];
+        await Assert.That(changes).IsEquivalentTo(new[] { "", "1 2", "2", "" });
+        // the hourly runs plus at most one more for each of the three date changes
+        await Assert.That(fish.OnDayBefore.Count).IsLessThanOrEqualTo(13);
+    }
+
+    [Test]
+    public async Task Probability_AStationsMidnightRunsAtTheNextPoll()
+    {
+        var (job, _, fish, _, clock) = Make(stations: ThreeStations(), at: new(2026, 12, 31, 4, 57, 0, TimeSpan.Zero));
+        fish.SpeciesResult = 0;
+
+        await job.RunOnceAsync(force: false, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await job.RunOnceAsync(force: false, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await job.RunOnceAsync(force: false, CancellationToken.None);
+
+        await Assert.That(fish.OnDayBefore.Select(s => string.Join(' ', s))).IsEquivalentTo(new[] { "1 2", "2" });
+    }
+
+    [Test]
+    public async Task Probability_WithoutAStationListUsesTheUtcDate_ThenRunsAgain()
+    {
+        var stations = new StationCache();
+        var (job, _, fish, _, clock) = Make(stations: stations, at: new(2026, 12, 31, 2, 39, 0, TimeSpan.Zero));
+        fish.SpeciesResult = 0;
+
+        await job.RunOnceAsync(force: false, CancellationToken.None);
+        stations.Load([.. ThreeStations().Current!.BySid.Values], clock.GetUtcNow().UtcDateTime);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await job.RunOnceAsync(force: false, CancellationToken.None);
+
+        await Assert.That(fish.OnDayBefore.Select(s => string.Join(' ', s))).IsEquivalentTo(new[] { "", "1 2" });
     }
 
     [Test]
