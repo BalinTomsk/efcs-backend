@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using EnvService.Configuration;
 using Microsoft.Data.SqlClient;
 using Polly;
@@ -55,17 +56,21 @@ public sealed class SqlFishStore(string connectionString, ResiliencePipelineProv
 
     public Task<int> PushSpeciesAsync(CancellationToken ct) => ScalarProcAsync("env.sp_push_species", 1800, ct);
 
-    public Task<int> UpdateProbabilityAsync(CancellationToken ct) => ScalarProcAsync("env.sp_update_probability", 1800, ct);
+    public Task<int> UpdateProbabilityAsync(IReadOnlyList<int> onDayBefore, CancellationToken ct) =>
+        ScalarProcAsync("env.sp_update_probability", 1800, ct, p =>
+            p.Add("@stations_on_day_before", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(onDayBefore));
 
-    /// <summary>A parameterless env procedure whose first result column is its outcome. Long timeout: the species push
+    /// <summary>An env procedure whose first result column is its outcome. Long timeout: the species push
     /// and the probability update scan all ~237,000 fish_location rows.</summary>
-    private Task<int> ScalarProcAsync(string procedure, int timeoutSeconds, CancellationToken ct) =>
+    private Task<int> ScalarProcAsync(
+        string procedure, int timeoutSeconds, CancellationToken ct, Action<SqlParameterCollection>? parameters = null) =>
         _sql.ExecuteAsync(async token =>
         {
             await using var connection = new SqlConnection(connectionString);
             await connection.OpenAsync(token);
             await using var command = new SqlCommand(procedure, connection)
             { CommandType = CommandType.StoredProcedure, CommandTimeout = timeoutSeconds };
+            parameters?.Invoke(command.Parameters);
             return Convert.ToInt32(await command.ExecuteScalarAsync(token) ?? 0);
         }, ct).AsTask();
 

@@ -6,7 +6,13 @@ All notable changes go in this file, newest first, with the reason. Format:
 ## [Unreleased]
 
 ### Fixed
-- **EnvService 0.7.0** (2026-12-30, not deployed; needs `env.fn_station_chance_json` in SQL Server first): in the
+- **EnvService 0.8.0** (2026-12-30, not deployed; needs `env.sp_update_probability` with `@stations_on_day_before` in SQL
+  Server first): the stored forecast score is for each station's own day, so the website's forecast map no longer shows
+  tomorrow's chance in the evening. The hand-over names the stations whose date is still behind the UTC date. It also runs
+  at the next poll (5 min) after a station's midnight, not only hourly, so the map moves to the new day in time. Its result
+  line has `dayBefore=<stations>`. Before the station list is loaded (service start) every station counts as on the UTC
+  date, and the next poll corrects it. Tests 72/72 (8 new).
+- **EnvService 0.7.0** (2026-12-30, LIVE on csnode 2026-12-31 03:23 UTC; needs `env.fn_station_chance_json` in SQL Server first): in the
   evening the station list shows today's chance, not tomorrow's. `today` and `marker` of
   `GET /api/v1/env/forecast/stations` are the stored score, computed for the UTC date, so from 19:00 EST (16:00 PST) they
   were tomorrow's (measured: 89 in the list, 50 on the station screen). For the stations whose own date is still behind
@@ -14,7 +20,7 @@ All notable changes go in this file, newest first, with the reason. Format:
   value `week[0]` of `/forecast/plot/{sid}` has. While the dates are equal nothing changes. The stored score stays on the
   UTC date because the website's forecast map reads it. A kept answer no longer outlives a station's midnight. The body's
   shape is the same. Tests 64/64 (10 new).
-- **EnvService 0.6.0** (2026-12-30, not deployed): the forecast has the station's own day after 00:00 UTC. `week` of
+- **EnvService 0.6.0** (2026-12-30, LIVE on csnode 2026-12-31 02:32 UTC): the forecast has the station's own day after 00:00 UTC. `week` of
   `GET /api/v1/env/forecast/plot/{sid}` and day 0 of `/forecast/reasoning/{sid}` now start on the station's local date;
   they started on the UTC date, so from 19:00 EST (16:00 PST) the answer began with tomorrow and had no chance for today.
   The body's shape is the same (7 days, `day` 0..6), and while the two dates are equal the answer is unchanged. In the
