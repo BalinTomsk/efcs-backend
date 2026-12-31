@@ -18,6 +18,7 @@ public sealed class ForecastService : IDisposable
     public const int DefaultRadiusKm = 100, MaxRadiusKm = 500, DefaultLimit = 50, MaxLimit = 200, MaxDay = 6;
     public const int PlotDaysBack = 15, PlotDaysAhead = 7, CalendarRows = 23;
     private const int CacheEntries = 2000;
+    private const int MinutesBetweenMidnights = 30; // some zones are half an hour off (Newfoundland)
     private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(5);
 
     private readonly IForecastStore _fish;
@@ -44,12 +45,41 @@ public sealed class ForecastService : IDisposable
         int r = Clamp(radius, DefaultRadiusKm, MaxRadiusKm);
         int n = Clamp(limit, DefaultLimit, MaxLimit);
         string? c = ParseCountry(country);
-        string key = FormattableString.Invariant($"s|{fishId}|{la}|{lo}|{r}|{c}|{n}");
+        DateTime now = _clock.GetUtcNow().UtcDateTime;
+        long slot = now.Ticks / TimeSpan.FromMinutes(MinutesBetweenMidnights).Ticks; // no answer outlives a station's midnight
+        string key = FormattableString.Invariant($"s|{fishId}|{la}|{lo}|{r}|{c}|{n}|{slot}");
         return Cached(key, async () =>
         {
             string? json = await _fish.StationsJsonAsync(fishId, la, lo, r, c, n, ct);
-            return json is null ? throw new NotFoundException($"Unknown fish {fishId}") : JsonNode.Parse(json)!;
+            JsonNode doc = json is null ? throw new NotFoundException($"Unknown fish {fishId}") : JsonNode.Parse(json)!;
+            await UseStationsOwnDayAsync(doc, fishId, now, ct);
+            return doc;
         });
+    }
+
+    /// <summary>
+    /// The list carries the stored score, computed for the UTC date. For the stations whose own date is still behind it
+    /// (from 00:00 UTC, the evening in North America) this puts in the chance of their today, the one <c>week[0]</c> of the
+    /// plot has. The stored score itself stays on the UTC date: the website's map reads it.
+    /// </summary>
+    private async Task UseStationsOwnDayAsync(JsonNode doc, Guid fishId, DateTime now, CancellationToken ct)
+    {
+        IEnumerable<IGrouping<DateTime, JsonObject>> lateStations = (doc["stations"]?.AsArray() ?? [])
+            .OfType<JsonObject>()
+            .GroupBy(station => AtStationToday((int)station["sid"]!, now))
+            .Where(group => group.Key != now);
+        foreach (IGrouping<DateTime, JsonObject> group in lateStations)
+        {
+            Dictionary<int, JsonObject> bySid = group.ToDictionary(station => (int)station["sid"]!);
+            string? json = await _fish.StationChanceJsonAsync(fishId, group.Key, bySid.Keys, ct);
+            foreach (JsonNode? chance in json is null ? [] : JsonNode.Parse(json)!.AsArray())
+            {
+                int today = (int)chance!["today"]!;
+                JsonObject station = bySid[(int)chance["sid"]!];
+                station["today"] = today;
+                station["marker"] = today / 10 - 1; // as env.fn_forecast_stations_json
+            }
+        }
     }
 
     /// <summary>Reasoning.aspx's document for <paramref name="day"/> 0..6 days from the station's today (<see cref="AtStationToday"/>).</summary>

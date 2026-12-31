@@ -6,6 +6,14 @@ All notable changes go in this file, newest first, with the reason. Format:
 ## [Unreleased]
 
 ### Fixed
+- **EnvService 0.7.0** (2026-12-30, not deployed; needs `env.fn_station_chance_json` in SQL Server first): in the
+  evening the station list shows today's chance, not tomorrow's. `today` and `marker` of
+  `GET /api/v1/env/forecast/stations` are the stored score, computed for the UTC date, so from 19:00 EST (16:00 PST) they
+  were tomorrow's (measured: 89 in the list, 50 on the station screen). For the stations whose own date is still behind
+  the UTC date the service now asks SQL Server for the chance of their date, with one call for the whole list; it is the
+  value `week[0]` of `/forecast/plot/{sid}` has. While the dates are equal nothing changes. The stored score stays on the
+  UTC date because the website's forecast map reads it. A kept answer no longer outlives a station's midnight. The body's
+  shape is the same. Tests 64/64 (10 new).
 - **EnvService 0.6.0** (2026-12-30, not deployed): the forecast has the station's own day after 00:00 UTC. `week` of
   `GET /api/v1/env/forecast/plot/{sid}` and day 0 of `/forecast/reasoning/{sid}` now start on the station's local date;
   they started on the UTC date, so from 19:00 EST (16:00 PST) the answer began with tomorrow and had no chance for today.
