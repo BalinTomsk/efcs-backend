@@ -289,7 +289,7 @@ public class ForecastServiceTests
     [Test]
     [Arguments("2026-07-01T03:59:00Z", "CA", "ON", 43.47, -80.52, "06-30")] // daylight saving: UTC-4
     [Arguments("2026-07-01T04:00:00Z", "CA", "ON", 43.47, -80.52, "07-01")]
-    [Arguments("2026-12-31T05:30:00Z", "CA", "ON", 49.77, -94.49, "12-30")] // Kenora keeps Manitoba time
+    [Arguments("2026-12-31T05:30:00Z", "US", "FL", 30.42, -87.22, "12-30")] // Pensacola keeps Central time, most of Florida Eastern
     [Arguments("2026-12-31T07:59:00Z", "US", "CA", 38.58, -121.49, "12-30")]
     [Arguments("2026-12-31T03:30:00Z", "CA", null, 43.47, -80.52, "12-31")] // unknown zone: the UTC date, as before
     public async Task Week_FollowsTheStationsClock(string utc, string country, string? state, double lat, double lon, string first)
