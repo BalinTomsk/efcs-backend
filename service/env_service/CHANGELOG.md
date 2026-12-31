@@ -5,6 +5,16 @@ All notable changes go in this file, newest first, with the reason. Format:
 
 ## [Unreleased]
 
+### Fixed
+- **EnvService 0.6.0** (2026-12-30, not deployed): the forecast has the station's own day after 00:00 UTC. `week` of
+  `GET /api/v1/env/forecast/plot/{sid}` and day 0 of `/forecast/reasoning/{sid}` now start on the station's local date;
+  they started on the UTC date, so from 19:00 EST (16:00 PST) the answer began with tomorrow and had no chance for today.
+  The body's shape is the same (7 days, `day` 0..6), and while the two dates are equal the answer is unchanged. In the
+  evening each later date keeps its score. The zone comes from the province or state and the station's place, as in the
+  Android app (`StationZone`), because `station.tz` is 0 for every US station and has no daylight saving; an unknown zone
+  uses the UTC date. Not changed: the `plot` series and `calendar` (the website reads them by position) and
+  `/forecast/stations` `today`, which the hand-over computes for the UTC date. Tests 54/54 (15 new).
+
 ### Added
 - **EnvService 0.5.0** (2026-11-25, LIVE on csnode 06:25 UTC; CA 1,777 + US 8,876 pins, all identical to waterapi's; waterapi's 855 extra pins are stations silent 15+ days with no envdata state row): `GET /api/v1/env/stations/map?country=&state=`, the station
   map, so the portal can leave waterapi (plan step 6c, "moves the waterapi map path"; waterapi retires in step 7).

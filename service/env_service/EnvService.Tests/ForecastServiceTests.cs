@@ -11,6 +11,7 @@ internal sealed class FakeForecastStore : IForecastStore
 {
     public string? Stations;
     public string? Reasoning;
+    public Func<DateTime, string>? ReasoningAt;
     public string? Meta;
     public int Calls;
     public (Guid Fish, double Lat, double Lon, int Radius, string? Country, int Limit)? LastStations;
@@ -27,7 +28,7 @@ internal sealed class FakeForecastStore : IForecastStore
     {
         Calls++;
         LastAt = atUtc;
-        return Task.FromResult(Reasoning);
+        return Task.FromResult(ReasoningAt?.Invoke(atUtc) ?? Reasoning);
     }
 
     public Task<string?> PlotMetaJsonAsync(int sid, Guid fishId, CancellationToken ct)
@@ -196,5 +197,115 @@ public class ForecastServiceTests
 
         await Assert.That(fish.Calls).IsEqualTo(1);
         await Assert.That((int?)b["today"]).IsEqualTo(61);
+    }
+
+    /// <summary>A document as env.fn_fish_reasoning_json builds it: 7 days from the asked date, a day's score = its day of the month.</summary>
+    private static string ReasoningFrom(DateTime at) => new JsonObject
+    {
+        ["today"] = at.Day,
+        ["week"] = new JsonArray([.. Enumerable.Range(0, 7).Select(i => (JsonNode)new JsonObject
+        {
+            ["date"] = at.AddDays(i).ToString("yyyy-MM-dd"),
+            ["probability"] = at.AddDays(i).Day,
+        })]),
+    }.ToJsonString();
+
+    private static (ForecastService S, FakeForecastStore Fish, FakeReadStore Env, FakeTimeProvider Clock) MakeAt(
+        string utc, string country = "CA", string? state = "ON", double lat = 43.47, double lon = -80.52)
+    {
+        DateTime now = DateTime.Parse(utc, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+        var fish = new FakeForecastStore { ReasoningAt = ReasoningFrom, Meta = "{\"sid\":12}" };
+        var env = new FakeReadStore();
+        var cache = new StationCache();
+        // tz 0, as many stored stations have: the zone must come from the state and the place
+        cache.Load([new StationInfo(12, "02GA010", "x", country, state, lat, lon, 0, 2, "GRAND", null, "", null, null, true, true, now, null)], now);
+        var clock = new FakeTimeProvider(new DateTimeOffset(now));
+        return (new ForecastService(fish, env, cache, clock), fish, env, clock);
+    }
+
+    private static string Dates(JsonNode doc) => string.Join(' ', doc["week"]!.AsArray().Select(d => ((string)d!["date"]!)[5..]));
+
+    [Test]
+    public async Task Plot_InTheEveningTheWeekStartsOnTheStationsDay()
+    {
+        (ForecastService s, FakeForecastStore fish, FakeReadStore env, _) = MakeAt("2026-12-31T03:30:00Z"); // Wed 30, 22:30 in Ontario
+        env.Weather.Add(Day(new DateOnly(2026, 12, 30), 755.0m));
+        env.Weather.Add(Day(new DateOnly(2026, 12, 16), 750.0m)); // the calendar has day -15 only when it is stored
+
+        JsonNode doc = await s.PlotAsync("12", Fish, default);
+
+        await Assert.That(Dates(doc)).IsEqualTo("12-30 12-31 01-01 01-02 01-03 01-04 01-05");
+        await Assert.That((int?)doc["week"]![0]!["probability"]).IsEqualTo(30);
+        await Assert.That((string?)doc["week"]![0]!["weather"]!["conditions"]).IsEqualTo("Rain");
+        await Assert.That(fish.LastAt).IsEqualTo(new DateTime(2026, 12, 30, 3, 30, 0, DateTimeKind.Utc));
+        // the series and the calendar stay on the UTC date (index 15): the website reads them by position
+        await Assert.That((string?)doc["plot"]!["date"]![15]).IsEqualTo("Thu 31");
+        await Assert.That((string?)doc["calendar"]![15]!["dt"]).IsEqualTo("2026-12-31");
+        await Assert.That((string?)doc["calendar"]![14]!["dt"]).IsEqualTo("2026-12-30");
+    }
+
+    [Test]
+    [Arguments("2026-12-30T05:00:00Z")] // 00:00 in Ontario
+    [Arguments("2026-12-30T15:00:00Z")]
+    [Arguments("2026-12-30T23:59:59Z")]
+    public async Task Daytime_AsksForNowAsBefore(string utc)
+    {
+        (ForecastService s, FakeForecastStore fish, _, FakeTimeProvider clock) = MakeAt(utc);
+
+        JsonNode plot = await s.PlotAsync("12", Fish, default);
+        await Assert.That(fish.LastAt).IsEqualTo(clock.GetUtcNow().UtcDateTime);
+        await Assert.That(Dates(plot)).StartsWith("12-30 ");
+
+        await s.ReasoningAsync("12", Fish, "2", default);
+        await Assert.That(fish.LastAt).IsEqualTo(clock.GetUtcNow().UtcDateTime.AddDays(2));
+    }
+
+    [Test]
+    public async Task Reasoning_DaysCountFromTheStationsDay()
+    {
+        (ForecastService s, FakeForecastStore fish, _, _) = MakeAt("2026-12-31T03:30:00Z");
+
+        JsonNode today = await s.ReasoningAsync("12", Fish, null, default);
+        JsonNode tomorrow = await s.ReasoningAsync("12", Fish, "1", default);
+
+        await Assert.That((int?)today["today"]).IsEqualTo(30);
+        await Assert.That((int?)tomorrow["today"]).IsEqualTo(31);
+        // whole days back: tomorrow is asked for at the real time, as day 0 was before
+        await Assert.That(fish.LastAt).IsEqualTo(new DateTime(2026, 12, 31, 3, 30, 0, DateTimeKind.Utc));
+    }
+
+    [Test]
+    public async Task Answers_CachedInTheEveningAreNotServedAfterTheStationsMidnight()
+    {
+        (ForecastService s, _, _, FakeTimeProvider clock) = MakeAt("2026-12-31T04:59:00Z");
+
+        await Assert.That(Dates(await s.PlotAsync("12", Fish, default))).StartsWith("12-30 ");
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await Assert.That(Dates(await s.PlotAsync("12", Fish, default))).StartsWith("12-31 ");
+        await Assert.That((int?)(await s.ReasoningAsync("12", Fish, null, default))["today"]).IsEqualTo(31);
+    }
+
+    [Test]
+    [Arguments("2026-07-01T03:59:00Z", "CA", "ON", 43.47, -80.52, "06-30")] // daylight saving: UTC-4
+    [Arguments("2026-07-01T04:00:00Z", "CA", "ON", 43.47, -80.52, "07-01")]
+    [Arguments("2026-12-31T05:30:00Z", "CA", "ON", 49.77, -94.49, "12-30")] // Kenora keeps Manitoba time
+    [Arguments("2026-12-31T07:59:00Z", "US", "CA", 38.58, -121.49, "12-30")]
+    [Arguments("2026-12-31T03:30:00Z", "CA", null, 43.47, -80.52, "12-31")] // unknown zone: the UTC date, as before
+    public async Task Week_FollowsTheStationsClock(string utc, string country, string? state, double lat, double lon, string first)
+    {
+        (ForecastService s, _, _, _) = MakeAt(utc, country, state, lat, lon);
+
+        await Assert.That(Dates(await s.PlotAsync("12", Fish, default))).StartsWith(first + " ");
+    }
+
+    [Test]
+    public async Task Week_WithoutAStationCacheStartsOnTheUtcDate()
+    {
+        var fish = new FakeForecastStore { ReasoningAt = ReasoningFrom, Meta = "{\"sid\":12}" };
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 31, 3, 30, 0, TimeSpan.Zero));
+        var s = new ForecastService(fish, new FakeReadStore(), new StationCache(), clock);
+
+        await Assert.That(Dates(await s.PlotAsync("12", Fish, default))).StartsWith("12-31 ");
     }
 }

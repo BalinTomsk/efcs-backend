@@ -52,26 +52,31 @@ public sealed class ForecastService : IDisposable
         });
     }
 
-    /// <summary>Reasoning.aspx's document for <paramref name="day"/> 0..6 days from today (UTC).</summary>
+    /// <summary>Reasoning.aspx's document for <paramref name="day"/> 0..6 days from the station's today (<see cref="AtStationToday"/>).</summary>
     public Task<JsonNode> ReasoningAsync(string sid, string? fish, string? day, CancellationToken ct)
     {
         int s = RequireSid(sid);
         Guid fishId = RequireFish(fish);
         int d = ParseDay(day);
-        DateTime at = _clock.GetUtcNow().UtcDateTime.AddDays(d);
+        DateTime at = AtStationToday(s, _clock.GetUtcNow().UtcDateTime).AddDays(d);
         string key = FormattableString.Invariant($"r|{s}|{fishId}|{DateOnly.FromDateTime(at)}");
         return Cached(key, async () => await ReasoningDocAsync(s, fishId, at, ct)
             ?? throw new NotFoundException($"Unknown station {s} / fish {fishId}"));
     }
 
-    /// <summary>Plot.aspx in one document: <c>{sid, fishId, plot, calendar, week}</c>.</summary>
+    /// <summary>
+    /// Plot.aspx in one document: <c>{sid, fishId, plot, calendar, week}</c>. <c>plot</c> and <c>calendar</c> count from the
+    /// UTC date (the website reads them by position, and they hold the days before it); <c>week</c> starts on the station's
+    /// today (<see cref="AtStationToday"/>).
+    /// </summary>
     public Task<JsonNode> PlotAsync(string sid, string? fish, CancellationToken ct)
     {
         int s = RequireSid(sid);
         Guid fishId = RequireFish(fish);
         DateTime now = _clock.GetUtcNow().UtcDateTime;
         DateOnly today = DateOnly.FromDateTime(now);
-        string key = FormattableString.Invariant($"p|{s}|{fishId}|{today}");
+        DateTime weekAt = AtStationToday(s, now);
+        string key = FormattableString.Invariant($"p|{s}|{fishId}|{today}|{DateOnly.FromDateTime(weekAt)}");
         return Cached(key, async () =>
         {
             string? metaJson = await _fish.PlotMetaJsonAsync(s, fishId, ct);
@@ -79,7 +84,7 @@ public sealed class ForecastService : IDisposable
             {
                 throw new NotFoundException($"Unknown station {s} / fish {fishId}");
             }
-            Task<JsonNode?> week = ReasoningDocAsync(s, fishId, now, ct);
+            Task<JsonNode?> week = ReasoningDocAsync(s, fishId, weekAt, ct);
             Task<IReadOnlyList<WaterDayRow>> water = _env.WaterDaysAsync(s, today.AddDays(-PlotDaysBack), today.AddDays(PlotDaysAhead), ct);
             Task<IReadOnlyList<WeatherDayRow>> weather =
                 _env.WeatherAsync([s], today.AddDays(-PlotDaysBack), today.AddDays(PlotDaysBack), ct);
@@ -95,6 +100,17 @@ public sealed class ForecastService : IDisposable
                 ["week"] = (await week)?["week"]?.DeepClone() ?? new JsonArray(),
             };
         });
+    }
+
+    /// <summary>
+    /// The time the fish model is asked for the station's today: <paramref name="utcNow"/>, moved back a whole day while the
+    /// station's date is still behind the UTC date (from 00:00 UTC, the evening in North America). Whole days keep the time
+    /// of day, so each later date gets the score it has when asked for from the UTC date.
+    /// </summary>
+    private DateTime AtStationToday(int sid, DateTime utcNow)
+    {
+        DateOnly stationToday = StationZone.LocalDate(_stations.Current?.BySid.GetValueOrDefault(sid), utcNow);
+        return utcNow.AddDays(stationToday.DayNumber - DateOnly.FromDateTime(utcNow).DayNumber);
     }
 
     /// <summary>env.fn_fish_reasoning_json with its weather blocks filled from envdata (day 0 and each day of the week).</summary>
