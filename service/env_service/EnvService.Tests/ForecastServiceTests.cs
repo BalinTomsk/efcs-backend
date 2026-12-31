@@ -13,6 +13,7 @@ internal sealed class FakeForecastStore : IForecastStore
     public string? Reasoning;
     public Func<DateTime, string>? ReasoningAt;
     public string? Meta;
+    public Func<int, DateTime, int?>? ChanceAt;
     public int Calls;
     public (Guid Fish, double Lat, double Lon, int Radius, string? Country, int Limit)? LastStations;
     public DateTime? LastAt;
@@ -22,6 +23,14 @@ internal sealed class FakeForecastStore : IForecastStore
         Calls++;
         LastStations = (fishId, lat, lon, radiusKm, country, limit);
         return Task.FromResult(Stations);
+    }
+
+    public Task<string?> StationChanceJsonAsync(Guid fishId, DateTime atUtc, IReadOnlyCollection<int> sids, CancellationToken ct)
+    {
+        Calls++;
+        JsonNode[] found = [.. sids.Where(sid => ChanceAt!(sid, atUtc) is not null)
+            .Select(sid => new JsonObject { ["sid"] = sid, ["today"] = ChanceAt!(sid, atUtc) })];
+        return Task.FromResult<string?>(new JsonArray(found).ToJsonString());
     }
 
     public Task<string?> ReasoningJsonAsync(int sid, Guid fishId, DateTime atUtc, CancellationToken ct)
@@ -307,5 +316,97 @@ public class ForecastServiceTests
         var s = new ForecastService(fish, new FakeReadStore(), new StationCache(), clock);
 
         await Assert.That(Dates(await s.PlotAsync("12", Fish, default))).StartsWith("12-31 ");
+    }
+
+    private const int Waterloo = 263862, NewWestminster = 300001, NoZone = 300002;
+
+    /// <summary>The list as env.fn_forecast_stations_json builds it: the stored chance of the UTC date (92) at every station.</summary>
+    private const string StoredList =
+        "{\"total\":3,\"stations\":[{\"sid\":263862,\"name\":\"LAUREL CREEK\",\"today\":92,\"marker\":8,\"distanceKm\":0.5}," +
+        "{\"sid\":300001,\"name\":\"FRASER RIVER\",\"today\":92,\"marker\":8,\"distanceKm\":9.0}," +
+        "{\"sid\":300002,\"name\":\"NO ZONE\",\"today\":92,\"marker\":8,\"distanceKm\":9.5}]}";
+
+    private static (ForecastService S, FakeForecastStore Fish, FakeTimeProvider Clock) MakeListAt(DateTimeOffset now)
+    {
+        // a day's chance = its day of the month, so the asserts show which day was asked for
+        var fish = new FakeForecastStore { Stations = StoredList, ChanceAt = (_, at) => at.Day };
+        var cache = new StationCache();
+        StationInfo At(int sid, string? state, double lat, double lon) =>
+            new(sid, "x", "x", "CA", state, lat, lon, 0, 2, "x", null, "", null, null, true, true, now.UtcDateTime, null);
+        cache.Load([At(Waterloo, "ON", 43.47, -80.51), At(NewWestminster, "BC", 49.20, -122.91), At(NoZone, null, 49, -100)],
+            now.UtcDateTime);
+        var clock = new FakeTimeProvider(now);
+        return (new ForecastService(fish, new FakeReadStore(), cache, clock), fish, clock);
+    }
+
+    private static string Chances(JsonNode doc) =>
+        string.Join(' ', doc["stations"]!.AsArray().Select(s => $"{(int)s!["today"]!}/{(int)s["marker"]!}"));
+
+    [Test]
+    [Arguments("2026-12-31T02:39:00Z", "30/2 30/2 92/8")] // Wed 30, 21:39 in Ontario and 18:39 in British Columbia
+    [Arguments("2026-12-31T05:30:00Z", "92/8 30/2 92/8")] // past midnight in Ontario, still Wed 30 in British Columbia
+    [Arguments("2026-07-01T03:30:00Z", "30/2 30/2 92/8")] // daylight saving: 23:30 and 20:30 on June 30
+    [Arguments("2026-07-01T06:30:00Z", "92/8 30/2 92/8")]
+    [Arguments("2027-01-01T02:39:00Z", "31/2 31/2 92/8")] // the last evening of the year
+    public async Task Stations_InTheEveningGiveTheStationsOwnDay(string utc, string expected)
+    {
+        (ForecastService s, FakeForecastStore fish, _) = MakeListAt(DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture));
+
+        JsonNode doc = await s.StationsAsync(Fish, "43.47", "-80.52", null, null, null, default);
+
+        await Assert.That(Chances(doc)).IsEqualTo(expected);
+        await Assert.That((string?)doc["stations"]![0]!["name"]).IsEqualTo("LAUREL CREEK");
+        await Assert.That((int?)doc["total"]).IsEqualTo(3);
+        await Assert.That(fish.Calls).IsEqualTo(2); // the list, and one question for all late stations
+    }
+
+    [Test]
+    [Arguments("2026-12-30T08:00:00Z")] // 00:00 in British Columbia
+    [Arguments("2026-12-30T23:59:59Z")]
+    public async Task Stations_InTheDaytimeKeepTheStoredChance(string utc)
+    {
+        (ForecastService s, FakeForecastStore fish, _) = MakeListAt(DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture));
+
+        JsonNode doc = await s.StationsAsync(Fish, "43.47", "-80.52", null, null, null, default);
+
+        await Assert.That(Chances(doc)).IsEqualTo("92/8 92/8 92/8");
+        await Assert.That(fish.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Stations_ListAndStationScreenAgreeInTheEvening()
+    {
+        (ForecastService s, FakeForecastStore fish, _) = MakeListAt(new DateTimeOffset(2026, 12, 31, 2, 39, 0, TimeSpan.Zero));
+        fish.ReasoningAt = ReasoningFrom;
+        fish.Meta = "{\"sid\":12}";
+
+        JsonNode list = await s.StationsAsync(Fish, "43.47", "-80.52", null, null, null, default);
+
+        foreach (JsonNode? station in list["stations"]!.AsArray().Take(2))
+        {
+            JsonNode screen = await s.PlotAsync(((int)station!["sid"]!).ToString(), Fish, default);
+            await Assert.That((int?)station["today"]).IsEqualTo((int?)screen["week"]![0]!["probability"]);
+        }
+    }
+
+    [Test]
+    public async Task Stations_WithoutAnAnswerForTheDayKeepTheStoredChance()
+    {
+        (ForecastService s, FakeForecastStore fish, _) = MakeListAt(new DateTimeOffset(2026, 12, 31, 2, 39, 0, TimeSpan.Zero));
+        fish.ChanceAt = (sid, at) => sid == Waterloo ? null : at.Day;
+
+        JsonNode doc = await s.StationsAsync(Fish, "43.47", "-80.52", null, null, null, default);
+
+        await Assert.That(Chances(doc)).IsEqualTo("92/8 30/2 92/8");
+    }
+
+    [Test]
+    public async Task Stations_CachedInTheEveningAreNotServedAfterAStationsMidnight()
+    {
+        (ForecastService s, _, FakeTimeProvider clock) = MakeListAt(new DateTimeOffset(2026, 12, 31, 4, 59, 0, TimeSpan.Zero));
+
+        await Assert.That(Chances(await s.StationsAsync(Fish, "43.47", "-80.52", null, null, null, default))).IsEqualTo("30/2 30/2 92/8");
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await Assert.That(Chances(await s.StationsAsync(Fish, "43.47", "-80.52", null, null, null, default))).IsEqualTo("92/8 30/2 92/8");
     }
 }
