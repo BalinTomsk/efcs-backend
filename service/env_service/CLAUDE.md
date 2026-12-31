@@ -46,6 +46,6 @@ Deploy runbook: `docs/do-update.md`. Endpoint contracts: `docs/api-reference.htm
 
 ```bash
 dotnet build EnvService.slnx
-dotnet run --project EnvService.Tests            # 36 tests (job logic and reads with fakes, TVP/JSON contracts, ports)
+dotnet run --project EnvService.Tests            # 54 tests (job logic and reads with fakes, TVP/JSON contracts, ports)
 dotnet run --project EnvService.Migrator.Tests   # 11 tests (conversions)
 ```
